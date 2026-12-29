@@ -1,0 +1,76 @@
+# Alerty: live notifications for Decky
+
+Decky Loader plugin for Steam Deck and other SteamOS devices. It shows toasts in Gaming Mode for followed soccer teams and, optionally, news headlines. Official public warnings are next.
+
+## Set up on a Mac
+
+Needs Node 20 or newer, pnpm 9 and Python 3.10 or newer.
+
+```sh
+brew install node python
+npm install -g pnpm@9
+pnpm install
+pnpm test
+pnpm typecheck
+pnpm run package
+```
+
+The last command writes `out/alerty.zip`. The plugin itself only runs inside Decky, so the Mac is for editing, testing and building.
+
+## Try it on the Deck
+
+1. Copy `out/alerty.zip` to the Deck.
+2. In Decky, turn on Developer Mode, then choose Developer > Install Plugin from ZIP File.
+3. Open Alerty and press "Send a test alert".
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `main.py` | Methods the interface can call, plugin start and stop |
+| `py_modules/live_alerts/service.py` | What to poll and when |
+| `py_modules/live_alerts/alerts.py` | Compares two match snapshots and returns alerts |
+| `py_modules/live_alerts/espn.py` | Scores, leagues, cups and teams |
+| `py_modules/live_alerts/news.py` | BBC RSS |
+| `py_modules/live_alerts/settings.py` | Defaults, validation, saving |
+| `py_modules/live_alerts/http.py` | HTTPS GET |
+| `src/index.tsx` | Quick Access menu and toasts |
+| `tests/` | Unit tests, no network needed |
+
+The backend sends every alert as a `live_alert` event: `{kind, title, body, link?}`. The frontend turns it into a toast.
+
+## Rules worth knowing
+
+- Use only Python modules that ship inside Decky's frozen Python. `xml.etree` may be missing, so RSS is parsed with regular expressions.
+- Use wall-clock deadlines, not long `asyncio.sleep` calls. Timers stop while the Deck is suspended.
+- ESPN rejects date ranges (HTTP 400). Ask for one month (`YYYYMM`) or one day (`YYYYMMDD`).
+- ESPN's API is undocumented and can return stale data. A match that goes backwards must be seen twice before it is believed.
+- The score decides goal alerts. Scorer details can arrive later than the score.
+- The first sight of a match or news feed is silent. After a gap of more than 5 minutes, send one summary per match.
+- The plugin does not need root. Keep `flags` in `plugin.json` empty.
+- Validate every setting in `settings.merge`.
+
+## Status
+
+Version 0.1.0.
+
+- Checked against live ESPN data: goal counts matched the final score in 681 finished matches, and live full time and yellow card alerts arrived.
+- Not yet checked on a real Steam Deck: menu layout, controller navigation and toast appearance.
+
+## Next
+
+1. Official warnings for Germany, then the US and UK (sources below).
+2. Test on a Steam Deck.
+3. More sports.
+4. Decide on the final name before publishing. "Alerty" is also an existing push notification service.
+
+### Warning sources, all tested, no key needed
+
+| Country | Source |
+|---|---|
+| Germany | `https://warnung.bund.de/api31/dashboard/{ARS}.json`, ARS is 12 digits at district level, for example Hamburg `020000000000` |
+| US | `https://api.weather.gov/alerts/active?area={STATE}` |
+| UK | `https://www.gov.uk/alerts/feed.atom`, also lists past alerts |
+| Europe, weather only | `https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-{country}`, needs credit and has redistribution rules |
+
+No terms for reusing the German feed were found. Ask nina@bbk.bund.de before a store release. Warnings here are an extra and must never be presented as a replacement for phone or siren alerts.
