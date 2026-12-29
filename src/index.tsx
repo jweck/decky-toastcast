@@ -64,7 +64,7 @@ function Content() {
   useEffect(() => {
     Promise.all([getOptions(), getSettings()])
       .then(([o, s]) => { setOptions(o); setSettings(s); })
-      .catch(() => setError("Live Alerts could not load. Try restarting Decky."));
+      .catch(() => setError("Alerty could not load. Try restarting Decky."));
     const refresh = () => { getMatches().then(setLive).catch(() => {}); };
     refresh();
     const timer = setInterval(refresh, 5000);
@@ -188,8 +188,8 @@ function Content() {
 export default definePlugin(() => {
   const listener = addEventListener<[Alert]>("live_alert", showAlert);
   return {
-    name: "Live Alerts",
-    titleView: <div className={staticClasses.Title}>Live Alerts</div>,
+    name: "Alerty",
+    titleView: <div className={staticClasses.Title}>Alerty</div>,
     content: <Content />,
     icon: <FaFutbol />,
     onDismount() { removeEventListener("live_alert", listener); },

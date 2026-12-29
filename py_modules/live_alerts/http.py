@@ -19,7 +19,7 @@ def _ssl_context():
 
 
 def get(url: str) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": "decky-live-alerts"})
+    request = urllib.request.Request(url, headers={"User-Agent": "decky-alerty"})
     with urllib.request.urlopen(request, timeout=15, context=_ssl_context()) as response:
         body = response.read(MAX_BYTES + 1)
     if len(body) > MAX_BYTES:

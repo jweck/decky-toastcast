@@ -1,4 +1,4 @@
-# Live Alerts for Decky
+# Alerty: live notifications for Decky
 
 Toast notifications in Steam Gaming Mode for your favourite soccer teams, plus optional news headlines.
 
@@ -16,7 +16,7 @@ Toast notifications in Steam Gaming Mode for your favourite soccer teams, plus o
 ## Install
 
 1. Install [Decky Loader](https://decky.xyz) and turn on Developer Mode in Decky's settings.
-2. Build `out/live-alerts.zip` (below) and copy it to the Deck.
+2. Build `out/alerty.zip` (below) and copy it to the Deck.
 3. In Decky's Developer settings, choose **Install Plugin from ZIP File**.
 
 ## Build

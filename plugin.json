@@ -1,6 +1,6 @@
 {
-  "name": "Live Alerts",
-  "author": "Decky Live Alerts contributors",
+  "name": "Alerty",
+  "author": "Alerty contributors",
   "flags": [],
   "api_version": 1,
   "publish": {
@@ -10,7 +10,7 @@
       "news",
       "notifications"
     ],
-    "description": "Toast notifications for your favourite soccer teams and for world or regional news.",
+    "description": "Live notifications: toast notifications for your favourite soccer teams and for world or regional news.",
     "image": ""
   }
 }
