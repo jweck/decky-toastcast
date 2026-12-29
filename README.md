@@ -35,6 +35,7 @@ pnpm run package
 - Scores come from ESPN's public but undocumented API. It has no guarantees and can change. All of its code is in `py_modules/live_alerts/espn.py`, so it can be swapped for another provider.
 - Followed matches are checked every 30 seconds when live. Alerts also depend on how fast ESPN updates.
 - News comes from BBC RSS feeds. They do not mark stories as "breaking", so alerts are for new headlines, at most two per check.
+- A ruled out goal is announced only after two checks agree, because ESPN sometimes returns stale data.
 - Nothing is delivered while the Deck is asleep or offline.
 - No account, API key or root access is needed. Requests go only to ESPN and the BBC.
 

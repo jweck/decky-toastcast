@@ -117,12 +117,23 @@ def parse_scoreboard(payload: dict, league: str) -> list:
     return matches
 
 
-def fetch_matches(league: str, now: float, days_ahead: int) -> list:
+def date_keys(now: float, live: bool) -> list:
+    """The API takes one day or one month per request and rejects ranges.
+    Its days follow US time, so a live match can be listed under yesterday."""
     today = datetime.fromtimestamp(now, timezone.utc)
-    first = (today - timedelta(days=1)).strftime("%Y%m%d")
-    last = (today + timedelta(days=days_ahead)).strftime("%Y%m%d")
-    url = f"{BASE}/{league}/scoreboard?dates={first}-{last}&limit=300"
-    return parse_scoreboard(json.loads(http.get(url)), league)
+    yesterday = today - timedelta(days=1)
+    if live:
+        return [yesterday.strftime("%Y%m%d"), today.strftime("%Y%m%d")]
+    months = (yesterday.strftime("%Y%m"), (today + timedelta(days=7)).strftime("%Y%m"))
+    return list(dict.fromkeys(months))
+
+
+def fetch_matches(league: str, now: float, live: bool) -> list:
+    matches = {}
+    for key in date_keys(now, live):
+        payload = json.loads(http.get(f"{BASE}/{league}/scoreboard?dates={key}&limit=300"))
+        matches.update((m["id"], m) for m in parse_scoreboard(payload, league))
+    return [m for m in matches.values() if now - 86400 * 1.5 < m["start"] < now + 86400 * 7]
 
 
 def parse_teams(payload: dict) -> list:

@@ -55,6 +55,16 @@ def _cards(prev: dict, cur: dict) -> list:
     return alerts
 
 
+def regressed(prev, cur: dict) -> bool:
+    """True if a match went backwards: a ruled out goal, or just a stale response."""
+    if prev is None:
+        return False
+    order = ("pre", "in", "post")
+    return (order.index(cur["state"]) < order.index(prev["state"])
+            or any(cur[s]["score"] < prev[s]["score"] for s in ("home", "away"))
+            or len(cur["details"]) < len(prev["details"]))
+
+
 def diff(prev, cur: dict, gap: float) -> list:
     """Alerts for the change from prev to cur. First sight of a match is silent."""
     if prev is None:

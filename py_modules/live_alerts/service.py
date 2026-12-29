@@ -8,7 +8,7 @@ from . import alerts, espn, news
 SCHEDULE_SECONDS = 30 * 60
 LIVE_SECONDS = 30
 RETRY_SECONDS = 2 * 60
-OVERDUE_SECONDS = 4 * 3600  # keep checking a delayed kick-off this long
+ACTIVE_SECONDS = 4 * 3600  # live polling stops this long after the planned start
 
 
 class Service:
@@ -16,6 +16,7 @@ class Service:
         self.emit, self.log, self.clock = emit, log, clock
         self.matches = {}   # id -> snapshot
         self.seen_at = {}   # id -> time of that snapshot
+        self.held = set()   # matches whose last snapshot went backwards
         self.reminded = set()
         self.news_seen = None
         self.error = ""
@@ -46,20 +47,20 @@ class Service:
                 leagues.update(dict.fromkeys(espn.CUPS.get(team["league"], [])))
         return list(leagues)
 
-    def _active_leagues(self, now: float) -> list:
+    def _is_active(self, match: dict, now: float) -> bool:
         lead = self.settings["lead_minutes"] * 60
-        return list({m["league"]: None for m in self.followed_matches()
-                     if m["state"] == "in" or (
-                         m["state"] == "pre"
-                         and -OVERDUE_SECONDS < m["start"] - now <= lead)})
+        return match["state"] != "post" and -ACTIVE_SECONDS < match["start"] - now <= lead
+
+    def _active_leagues(self, now: float) -> list:
+        return list({m["league"]: None for m in self.followed_matches() if self._is_active(m, now)})
 
     async def _send(self, alert) -> None:
         if alert and self.settings["alerts"].get(alert["kind"], True):
             await self.emit(alert)
 
-    async def _poll(self, leagues: list, days_ahead: int) -> bool:
+    async def _poll(self, leagues: list, live: bool) -> bool:
         results = await asyncio.gather(
-            *(asyncio.to_thread(espn.fetch_matches, league, self.clock(), days_ahead)
+            *(asyncio.to_thread(espn.fetch_matches, league, self.clock(), live)
               for league in leagues), return_exceptions=True)
         now, failed = self.clock(), []
         for league, result in zip(leagues, results):
@@ -68,8 +69,14 @@ class Service:
                 self.log(f"score update failed for {league}: {result!r}")
                 continue
             for match in filter(self._followed, result):
-                key = match["id"]
-                changes = alerts.diff(self.matches.get(key), match, now - self.seen_at.get(key, now))
+                key, prev = match["id"], self.matches.get(match["id"])
+                if not live and prev and self._is_active(prev, now):
+                    continue  # the monthly list can lag behind the live one
+                if alerts.regressed(prev, match) and key not in self.held:
+                    self.held.add(key)  # believe it only when seen twice in a row
+                    continue
+                self.held.discard(key)
+                changes = alerts.diff(prev, match, now - self.seen_at.get(key, now))
                 self.matches[key], self.seen_at[key] = match, now
                 for alert in changes:
                     await self._send(alert)
@@ -114,15 +121,14 @@ class Service:
         if self.settings["teams"]:
             if now >= self.schedule_due:
                 self.schedule_due = now + SCHEDULE_SECONDS
-                self.live_due = now + LIVE_SECONDS
-                if not await self._poll(self._leagues(), 7):
+                if not await self._poll(self._leagues(), live=False):
                     self.schedule_due = min(self.schedule_due, now + RETRY_SECONDS)
                 self._prune(now)
-            elif now >= self.live_due:
+            if now >= self.live_due:
                 self.live_due = now + LIVE_SECONDS
                 active = self._active_leagues(now)
                 if active:
-                    await self._poll(active, 1)
+                    await self._poll(active, live=True)
             await self._remind(self.clock())
         if self.settings["news"]["enabled"] and now >= self.news_due:
             await self._poll_news(now)

@@ -117,8 +117,8 @@ class Polling(unittest.TestCase):
         async def emit(alert):
             sent.append(alert["kind"])
 
-        def fetch(league, _now, days):
-            calls.append(days)
+        def fetch(league, _now, live):
+            calls.append(live)
             if isinstance(current[0], Exception):
                 raise current[0]
             return [current[0]]
@@ -132,21 +132,45 @@ class Polling(unittest.TestCase):
         with mock.patch.object(espn, "fetch_matches", fetch):
             step(START - 3600, match("pre"))
             step(START - 3500, match("pre"))
-            self.assertEqual(calls, [7])  # nothing near: no live polling
+            self.assertEqual(calls, [False])  # nothing near: no live polling
             step(START - 600, match("pre"))
             step(START - 560, match("pre"))
             self.assertEqual(sent, ["reminder"])
+            step(START - 30, match("pre"))
             step(START + 5, match())
             step(START + 40, OSError("offline"))
             self.assertTrue(service.error)
             step(START + 80, match(score=(0, 1)))
             self.assertFalse(service.error)
-            step(START + 120, match("post", score=(0, 1), completed=True))
+            step(START + 115, match())  # one stale response
+            step(START + 150, match(score=(0, 1)))
+            self.assertEqual(sent[-1], "goal")
+            step(START + 185, match("post", score=(0, 1), completed=True))
             count = len(calls)
-            step(START + 160, match("post", score=(0, 1), completed=True))
+            step(START + 220, match("post", score=(0, 1), completed=True))
             self.assertEqual(len(calls), count)  # finished: stop live polling
         self.assertEqual(sent[0], "reminder")
-        self.assertEqual(sent[-2:], ["goal", "fulltime"])
+        self.assertEqual(sent, ["reminder", "kickoff", "goal", "fulltime"])
+
+    def test_ruled_out_goal_needs_two_polls(self):
+        config = copy.deepcopy(settings.DEFAULTS)
+        config["teams"] = [{"id": "1", "name": "Reds", "league": "eng.1"}]
+        now, sent, current = [START], [], [None]
+
+        async def emit(alert):
+            sent.append(alert["title"])
+
+        service = Service(config, emit, lambda _: None, clock=lambda: now[0])
+        with mock.patch.object(espn, "fetch_matches", lambda *_: [current[0]]):
+            for n, score in enumerate([(1, 0), (0, 0), (0, 0), (0, 0)]):
+                now[0], current[0] = START + n * 31, match(score=score)
+                asyncio.run(service.tick())
+        self.assertEqual(sent, ["❌ Goal ruled out: Reds"])
+
+    def test_date_keys(self):
+        self.assertEqual(espn.date_keys(START, True), ["20261225", "20261226"])
+        self.assertEqual(espn.date_keys(START, False), ["202612", "202701"])
+        self.assertEqual(espn.date_keys(START - 10 * 86400, False), ["202612"])
 
 
 if __name__ == "__main__":
