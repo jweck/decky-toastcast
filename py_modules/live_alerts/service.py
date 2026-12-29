@@ -1,0 +1,136 @@
+"""Decides what to poll and when. Uses wall-clock deadlines because asyncio
+timers stop while the Deck is suspended."""
+import asyncio
+import time
+
+from . import alerts, espn, news
+
+SCHEDULE_SECONDS = 30 * 60
+LIVE_SECONDS = 30
+RETRY_SECONDS = 2 * 60
+OVERDUE_SECONDS = 4 * 3600  # keep checking a delayed kick-off this long
+
+
+class Service:
+    def __init__(self, settings: dict, emit, log, clock=time.time):
+        self.emit, self.log, self.clock = emit, log, clock
+        self.matches = {}   # id -> snapshot
+        self.seen_at = {}   # id -> time of that snapshot
+        self.reminded = set()
+        self.news_seen = None
+        self.error = ""
+        self.configure(settings)
+
+    def configure(self, settings: dict) -> None:
+        old = getattr(self, "settings", None)
+        self.settings = settings
+        if old is None or (old["teams"], old["cups"]) != (settings["teams"], settings["cups"]):
+            self.schedule_due = 0
+            self.live_due = 0
+        if old is None or old["news"] != settings["news"]:
+            self.news_seen = None
+            self.news_due = 0
+
+    def _followed(self, match: dict) -> bool:
+        ids = {t["id"] for t in self.settings["teams"]}
+        return match["home"]["id"] in ids or match["away"]["id"] in ids
+
+    def followed_matches(self) -> list:
+        return sorted(filter(self._followed, self.matches.values()), key=lambda m: m["start"])
+
+    def _leagues(self) -> list:
+        leagues = {}
+        for team in self.settings["teams"]:
+            leagues[team["league"]] = None
+            if self.settings["cups"]:
+                leagues.update(dict.fromkeys(espn.CUPS.get(team["league"], [])))
+        return list(leagues)
+
+    def _active_leagues(self, now: float) -> list:
+        lead = self.settings["lead_minutes"] * 60
+        return list({m["league"]: None for m in self.followed_matches()
+                     if m["state"] == "in" or (
+                         m["state"] == "pre"
+                         and -OVERDUE_SECONDS < m["start"] - now <= lead)})
+
+    async def _send(self, alert) -> None:
+        if alert and self.settings["alerts"].get(alert["kind"], True):
+            await self.emit(alert)
+
+    async def _poll(self, leagues: list, days_ahead: int) -> bool:
+        results = await asyncio.gather(
+            *(asyncio.to_thread(espn.fetch_matches, league, self.clock(), days_ahead)
+              for league in leagues), return_exceptions=True)
+        now, failed = self.clock(), []
+        for league, result in zip(leagues, results):
+            if isinstance(result, BaseException):
+                failed.append(league)
+                self.log(f"score update failed for {league}: {result!r}")
+                continue
+            for match in filter(self._followed, result):
+                key = match["id"]
+                changes = alerts.diff(self.matches.get(key), match, now - self.seen_at.get(key, now))
+                self.matches[key], self.seen_at[key] = match, now
+                for alert in changes:
+                    await self._send(alert)
+        # One unavailable cup is not an outage worth showing to the user.
+        self.error = "Scores are unavailable right now" if failed and len(failed) == len(leagues) else ""
+        return not self.error
+
+    async def _remind(self, now: float) -> None:
+        for match in self.followed_matches():
+            alert = alerts.reminder(match, now, self.settings["lead_minutes"])
+            # Keyed with the start time so a rescheduled match reminds again.
+            key = (match["id"], match["start"])
+            if alert and key not in self.reminded:
+                self.reminded.add(key)
+                await self._send(alert)
+
+    def _prune(self, now: float) -> None:
+        for key in [k for k, m in self.matches.items() if m["start"] < now - 2 * 86400]:
+            del self.matches[key]
+            self.seen_at.pop(key, None)
+        self.reminded = {k for k in self.reminded if k[0] in self.matches}
+
+    async def _poll_news(self, now: float) -> None:
+        config = self.settings["news"]
+        self.news_due = now + config["interval"] * 60
+        try:
+            items = await asyncio.to_thread(news.fetch, config["region"])
+        except Exception as error:
+            self.log(f"news update failed: {error!r}")
+            self.news_due = now + RETRY_SECONDS
+            return
+        if self.settings["news"] != config:
+            return  # region changed while loading
+        new = news.pick_new(items, self.news_seen, now)
+        self.news_seen = (self.news_seen or set()) | {i["id"] for i in items}
+        for item in new:
+            await self.emit({"kind": "news", "title": f"📰 {news.REGIONS[config['region']]}",
+                             "body": item["title"], "link": item["link"]})
+
+    async def tick(self) -> None:
+        now = self.clock()
+        if self.settings["teams"]:
+            if now >= self.schedule_due:
+                self.schedule_due = now + SCHEDULE_SECONDS
+                self.live_due = now + LIVE_SECONDS
+                if not await self._poll(self._leagues(), 7):
+                    self.schedule_due = min(self.schedule_due, now + RETRY_SECONDS)
+                self._prune(now)
+            elif now >= self.live_due:
+                self.live_due = now + LIVE_SECONDS
+                active = self._active_leagues(now)
+                if active:
+                    await self._poll(active, 1)
+            await self._remind(self.clock())
+        if self.settings["news"]["enabled"] and now >= self.news_due:
+            await self._poll_news(now)
+
+    async def run(self) -> None:
+        while True:
+            try:
+                await self.tick()
+            except Exception as error:
+                self.log(f"update failed: {error!r}")
+            await asyncio.sleep(3)

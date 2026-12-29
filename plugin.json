@@ -1,0 +1,16 @@
+{
+  "name": "Live Alerts",
+  "author": "Decky Live Alerts contributors",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": [
+      "sports",
+      "soccer",
+      "news",
+      "notifications"
+    ],
+    "description": "Toast notifications for your favourite soccer teams and for world or regional news.",
+    "image": ""
+  }
+}

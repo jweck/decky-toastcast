@@ -1,0 +1,64 @@
+import copy
+import json
+import os
+
+from .espn import LEAGUES
+from .news import REGIONS
+
+DEFAULTS = {
+    "teams": [],  # {"id", "name", "league"}
+    "cups": True,
+    "lead_minutes": 15,
+    "alerts": {"reminder": True, "kickoff": True, "goal": True, "yellow": True,
+               "red": True, "halftime": False, "fulltime": True},
+    "news": {"enabled": False, "region": "world", "interval": 15},
+}
+
+
+def _bounded(value, low, high):
+    return type(value) is int and low <= value <= high
+
+
+def merge(current: dict, patch: dict) -> dict:
+    """Apply only known, valid values, so a damaged file or bad call is harmless."""
+    result = copy.deepcopy(current)
+    if isinstance(patch.get("teams"), list):
+        teams = {}
+        for t in patch["teams"]:
+            if isinstance(t, dict) and str(t.get("id", "")).isdigit() and t.get("league") in LEAGUES:
+                team = {"id": str(t["id"]), "name": str(t.get("name", "")), "league": t["league"]}
+                teams[team["id"]] = team
+        result["teams"] = list(teams.values())
+    if isinstance(patch.get("cups"), bool):
+        result["cups"] = patch["cups"]
+    if _bounded(patch.get("lead_minutes"), 5, 60):
+        result["lead_minutes"] = patch["lead_minutes"]
+    if isinstance(patch.get("alerts"), dict):
+        result["alerts"].update({k: v for k, v in patch["alerts"].items()
+                                 if k in DEFAULTS["alerts"] and isinstance(v, bool)})
+    if isinstance(patch.get("news"), dict):
+        news = patch["news"]
+        if isinstance(news.get("enabled"), bool):
+            result["news"]["enabled"] = news["enabled"]
+        if news.get("region") in REGIONS:
+            result["news"]["region"] = news["region"]
+        if _bounded(news.get("interval"), 5, 60):
+            result["news"]["interval"] = news["interval"]
+    return result
+
+
+def load(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    return merge(DEFAULTS, data if isinstance(data, dict) else {})
+
+
+def save(path: str, data: dict) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    temp = path + ".tmp"
+    with open(temp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    os.replace(temp, path)
