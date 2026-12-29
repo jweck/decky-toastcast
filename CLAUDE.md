@@ -1,4 +1,4 @@
-# Alerty: live notifications for Decky
+# ToastCast: live notifications for Decky
 
 Decky Loader plugin for Steam Deck and other SteamOS devices. It shows toasts in Gaming Mode for followed soccer teams and, optionally, news headlines and official German warnings.
 
@@ -15,13 +15,13 @@ pnpm typecheck
 pnpm run package
 ```
 
-The last command writes `out/alerty.zip`. The plugin itself only runs inside Decky, so the Mac is for editing, testing and building.
+The last command writes `out/toastcast.zip`. The plugin itself only runs inside Decky, so the Mac is for editing, testing and building.
 
 ## Try it on the Deck
 
-1. Copy `out/alerty.zip` to the Deck.
+1. Copy `out/toastcast.zip` to the Deck.
 2. In Decky, turn on Developer Mode, then choose Developer > Install Plugin from ZIP File.
-3. Open Alerty and press "Send a test alert".
+3. Open ToastCast and press "Send a test alert".
 
 ## Layout
 
@@ -67,7 +67,6 @@ Version 0.1.0.
 1. Official warnings for the US, then the UK (sources below).
 2. Test on a Steam Deck.
 3. More sports.
-4. Decide on the final name before publishing. "Alerty" is also an existing push notification service.
 
 ### Warning sources, all tested, no key needed
 

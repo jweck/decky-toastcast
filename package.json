@@ -1,7 +1,7 @@
 {
-  "name": "decky-alerty",
+  "name": "decky-toastcast",
   "version": "0.1.0",
-  "description": "Alerty: live soccer and news toast notifications for Steam Gaming Mode",
+  "description": "ToastCast: live soccer and news toast notifications for Steam Gaming Mode",
   "type": "module",
   "scripts": {
     "build": "rollup -c",
@@ -17,7 +17,7 @@
     "soccer",
     "news"
   ],
-  "author": "Alerty contributors",
+  "author": "ToastCast contributors",
   "license": "BSD-3-Clause",
   "devDependencies": {
     "@decky/rollup": "^1.0.2",
