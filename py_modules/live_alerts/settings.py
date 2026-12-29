@@ -3,7 +3,9 @@ import json
 import os
 
 from .espn import LEAGUES
+from .germany import DISTRICTS
 from .news import REGIONS
+from .warnings_de import LANGUAGES, LEVELS
 
 DEFAULTS = {
     "teams": [],  # {"id", "name", "league"}
@@ -12,6 +14,7 @@ DEFAULTS = {
     "alerts": {"reminder": True, "kickoff": True, "goal": True, "yellow": True,
                "red": True, "halftime": False, "fulltime": True},
     "news": {"enabled": False, "region": "world", "interval": 15},
+    "warnings": {"enabled": False, "district": "", "level": "Severe", "language": "en"},
 }
 
 
@@ -44,6 +47,13 @@ def merge(current: dict, patch: dict) -> dict:
             result["news"]["region"] = news["region"]
         if _bounded(news.get("interval"), 5, 60):
             result["news"]["interval"] = news["interval"]
+    if isinstance(patch.get("warnings"), dict):
+        warnings = patch["warnings"]
+        if isinstance(warnings.get("enabled"), bool):
+            result["warnings"]["enabled"] = warnings["enabled"]
+        for key, allowed in (("district", DISTRICTS), ("level", LEVELS), ("language", LANGUAGES)):
+            if isinstance(warnings.get(key), str) and warnings[key] in allowed:
+                result["warnings"][key] = warnings[key]
     return result
 
 

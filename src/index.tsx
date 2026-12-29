@@ -4,7 +4,7 @@ import {
 } from "@decky/ui";
 import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { useEffect, useRef, useState } from "react";
-import { FaFutbol, FaNewspaper } from "react-icons/fa";
+import { FaExclamationTriangle, FaFutbol, FaNewspaper } from "react-icons/fa";
 
 interface Option { id: string; name: string }
 interface Team extends Option { league: string }
@@ -14,19 +14,29 @@ interface Settings {
   lead_minutes: number;
   alerts: Record<string, boolean>;
   news: { enabled: boolean; region: string; interval: number };
+  warnings: { enabled: boolean; district: string; level: string; language: string };
 }
-type Patch = Partial<Omit<Settings, "news" | "alerts">> & {
+interface Options {
+  leagues: Option[]; regions: Option[]; states: Option[]; districts: Option[]; levels: Option[]; languages: Option[];
+}
+interface Warnings {
+  checked: number | null; failed: boolean; warnings: { id: string; title: string; detail: string }[];
+}
+type Patch = Partial<Omit<Settings, "news" | "alerts" | "warnings">> & {
   alerts?: Record<string, boolean>;
   news?: Partial<Settings["news"]>;
+  warnings?: Partial<Settings["warnings"]>;
 };
 interface Match { id: string; state: "pre" | "in" | "post"; start: number; clock: string; text: string }
 interface Alert { kind: string; title: string; body: string; link?: string }
 
-const getOptions = callable<[], { leagues: Option[]; regions: Option[] }>("get_options");
+const getOptions = callable<[], Options>("get_options");
 const getSettings = callable<[], Settings>("get_settings");
 const updateSettings = callable<[Patch], Settings>("update_settings");
 const getTeams = callable<[string], Option[]>("get_teams");
 const getMatches = callable<[], { matches: Match[]; error: string }>("get_matches");
+
+const getWarnings = callable<[], Warnings>("get_warnings");
 
 const ALERTS: [string, string][] = [
   ["reminder", "Match starting soon"], ["kickoff", "Kick-off"], ["goal", "Goals"],
@@ -40,18 +50,87 @@ const when = (m: Match) =>
     : new Date(m.start * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
 function showAlert(alert: Alert) {
+  const warning = alert.kind === "warning";
   const link = alert.link;
   toaster.toast({
     title: alert.title,
     body: alert.body,
-    icon: alert.kind === "news" ? <FaNewspaper /> : <FaFutbol />,
-    duration: 8000,
+    icon: warning ? <FaExclamationTriangle /> : alert.kind === "news" ? <FaNewspaper /> : <FaFutbol />,
+    duration: warning ? 15000 : 8000,
+    critical: warning,
     onClick: link ? () => Navigation.NavigateToExternalWeb(link) : undefined,
   });
 }
 
+function WarningsSection({ options, settings, change }: {
+  options: Options; settings: Settings["warnings"]; change: (patch: Patch) => void;
+}) {
+  const [state, setState] = useState(settings.district.slice(0, 2) || "11");
+  const [status, setStatus] = useState<Warnings>();
+  const active = settings.enabled && !!settings.district;
+
+  useEffect(() => {
+    setStatus(undefined);
+    if (!active) return undefined;
+    let current = true;
+    const refresh = () => {
+      getWarnings().then((s) => { if (current) setStatus(s); }).catch(() => { if (current) setStatus(undefined); });
+    };
+    refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => { current = false; clearInterval(timer); };
+  }, [active, settings.district, settings.language]);
+
+  const set = (warnings: Patch["warnings"]) => change({ warnings });
+  const checked = status?.checked
+    ? `Last checked ${new Date(status.checked * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
+
+  return (
+    <PanelSection title="Official warnings (Germany)">
+      <PanelSectionRow>
+        <ToggleField label="Warning alerts" checked={settings.enabled} onChange={(enabled) => set({ enabled })}
+          description="An extra only. Do not rely on it: nothing arrives while the device is asleep or offline." />
+      </PanelSectionRow>
+      {settings.enabled && (
+        <>
+          {active && status?.failed && (
+            <PanelSectionRow>
+              <Field focusable label="Warnings could not be updated" description={checked || "No check has worked yet"} />
+            </PanelSectionRow>
+          )}
+          {active && status?.warnings.map((w) => (
+            <PanelSectionRow key={w.id}><Field focusable label={w.title} description={w.detail} /></PanelSectionRow>
+          ))}
+          {active && !!status?.checked && !status.failed && !status.warnings.length && (
+            <PanelSectionRow><Field focusable label="No warnings listed" description={checked} /></PanelSectionRow>
+          )}
+          <PanelSectionRow>
+            <DropdownItem label="State" rgOptions={toOptions(options.states)} selectedOption={state}
+              onChange={(o) => setState(o.data)} />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <DropdownItem label="District" strDefaultLabel="Choose a district"
+              rgOptions={toOptions(options.districts.filter((d) => d.id.startsWith(state)))}
+              selectedOption={settings.district.startsWith(state) ? settings.district : null}
+              onChange={(o) => set({ district: o.data })} />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <DropdownItem label="Alert me for" rgOptions={toOptions(options.levels)} selectedOption={settings.level}
+              onChange={(o) => set({ level: o.data })} />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <DropdownItem label="Language" description="German is used when there is no translation"
+              rgOptions={toOptions(options.languages)} selectedOption={settings.language}
+              onChange={(o) => set({ language: o.data })} />
+          </PanelSectionRow>
+        </>
+      )}
+    </PanelSection>
+  );
+}
+
 function Content() {
-  const [options, setOptions] = useState<{ leagues: Option[]; regions: Option[] }>();
+  const [options, setOptions] = useState<Options>();
   const [settings, setSettings] = useState<Settings>();
   const [league, setLeague] = useState("eng.1");
   const [teams, setTeams] = useState<Option[]>([]);
@@ -160,6 +239,8 @@ function Content() {
           })}>Send a test alert</ButtonItem>
         </PanelSectionRow>
       </PanelSection>
+
+      <WarningsSection options={options} settings={settings.warnings} change={change} />
 
       <PanelSection title="News">
         <PanelSectionRow>

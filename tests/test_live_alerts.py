@@ -1,13 +1,15 @@
 import asyncio
 import copy
+import json
 import pathlib
 import sys
 import tempfile
 import unittest
 from unittest import mock
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "py_modules"))
-from live_alerts import alerts, espn, news, settings  # noqa: E402
+from live_alerts import alerts, espn, germany, news, settings, warnings_de  # noqa: E402
 from live_alerts.service import Service  # noqa: E402
 
 START = 1_798_300_800.0  # 2026-12-26T16:00:00Z
@@ -171,6 +173,84 @@ class Polling(unittest.TestCase):
         self.assertEqual(espn.date_keys(START, True), ["20261225", "20261226"])
         self.assertEqual(espn.date_keys(START, False), ["202612", "202701"])
         self.assertEqual(espn.date_keys(START - 10 * 86400, False), ["202612"])
+
+
+def warning(id_="a", severity="Severe", title="STURM", provider="DWD", kind="Alert", expires="2026-12-26T20:00:00+01:00"):
+    return {"id": id_, "i18nTitle": {"de": title, "en": "Storm"}, "expires": expires,
+            "payload": {"data": {"headline": title, "provider": provider, "severity": severity, "msgType": kind}}}
+
+
+class Warnings(unittest.TestCase):
+    def run_polls(self, *polls, level="Severe"):
+        tracker, out = warnings_de.Tracker(), []
+        for poll in polls:
+            new, over = tracker.update(warnings_de.parse(poll, START), level)
+            out.append(([w["id"] for w in new], [w["id"] for w in over]))
+        return out
+
+    def test_districts(self):
+        self.assertEqual(len(germany.DISTRICTS), 401)
+        self.assertEqual({d[:2] for d in germany.DISTRICTS}, set(germany.STATES))
+
+    def test_parse_skips_cancelled_and_expired(self):
+        old = "2026-12-26T10:00:00+01:00"
+        self.assertEqual(warnings_de.parse([warning(kind="Cancel"), warning(expires=old)], START), [])
+        self.assertEqual(len(warnings_de.parse([warning(expires=None)], START)), 1)
+        for bad in ({}, [{}]):
+            with self.assertRaises((ValueError, KeyError)):
+                warnings_de.parse(bad, START)
+
+    def test_new_district_falls_back_to_former_one(self):
+        def get(url):
+            if "/06435" in url:
+                return json.dumps([warning()]).encode()
+            raise HTTPError(url, 404, "Not Found", {}, None)
+
+        with mock.patch.object(warnings_de.http, "get", get):
+            self.assertEqual(len(warnings_de.fetch("06415", START)), 1)
+            with self.assertRaises(HTTPError):
+                warnings_de.fetch("02000", START)
+
+    def test_level_and_unknown_severity(self):
+        self.assertEqual(self.run_polls([warning(severity="Moderate")]), [([], [])])
+        self.assertEqual(self.run_polls([warning(severity="Unknown")]), [(["a"], [])])
+
+    def test_reissue_is_silent_but_escalation_is_not(self):
+        self.assertEqual(self.run_polls([warning("a")], [warning("b")], [warning("c", "Extreme")]),
+                         [(["a"], []), ([], []), (["c"], [])])
+
+    def test_end_needs_two_polls_and_no_remaining_warning(self):
+        self.assertEqual(self.run_polls([warning()], [], []), [(["a"], []), ([], []), ([], ["a"])])
+        self.assertEqual(self.run_polls([warning()], [], [warning()], []), [(["a"], []), ([], []), ([], []), ([], [])])
+        downgraded = [warning("b", "Moderate")]
+        self.assertEqual(self.run_polls([warning()], downgraded, downgraded)[1:], [([], []), ([], [])])
+
+    def test_service_failure_is_not_an_all_clear(self):
+        config = settings.merge(settings.DEFAULTS, {"warnings": {"enabled": True, "district": "02000"}})
+        now, sent, reply = [START], [], [None]
+
+        async def emit(alert):
+            sent.append((alert["title"], alert["body"]))
+
+        def get(_url):
+            if isinstance(reply[0], Exception):
+                raise reply[0]
+            return json.dumps(reply[0]).encode()
+
+        service = Service(config, emit, lambda _: None, clock=lambda: now[0])
+        with mock.patch.object(warnings_de.http, "get", get):
+            for step in ([warning()], OSError("offline"), OSError("offline"), OSError("offline")):
+                reply[0] = step
+                asyncio.run(service.tick())
+                now[0] += 61
+            self.assertTrue(service.warnings_failed)
+            self.assertEqual((len(service.warnings), len(sent)), (1, 1))
+            self.assertEqual(sent[0][0], "⚠️ Severe warning: Hamburg")
+            self.assertTrue(sent[0][1].startswith("Storm · until "))
+            service.configure(settings.merge(config, {"warnings": {"language": "de"}}))
+            reply[0] = [warning()]
+            asyncio.run(service.tick())
+            self.assertEqual(len(sent), 1)
 
 
 if __name__ == "__main__":

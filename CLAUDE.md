@@ -1,6 +1,6 @@
 # Alerty: live notifications for Decky
 
-Decky Loader plugin for Steam Deck and other SteamOS devices. It shows toasts in Gaming Mode for followed soccer teams and, optionally, news headlines. Official public warnings are next.
+Decky Loader plugin for Steam Deck and other SteamOS devices. It shows toasts in Gaming Mode for followed soccer teams and, optionally, news headlines and official German warnings.
 
 ## Set up on a Mac
 
@@ -32,6 +32,8 @@ The last command writes `out/alerty.zip`. The plugin itself only runs inside Dec
 | `py_modules/live_alerts/alerts.py` | Compares two match snapshots and returns alerts |
 | `py_modules/live_alerts/espn.py` | Scores, leagues, cups and teams |
 | `py_modules/live_alerts/news.py` | BBC RSS |
+| `py_modules/live_alerts/warnings_de.py` | German warnings: fetch, parse, decide what is new or over |
+| `py_modules/live_alerts/germany.py` | State and district codes |
 | `py_modules/live_alerts/settings.py` | Defaults, validation, saving |
 | `py_modules/live_alerts/http.py` | HTTPS GET |
 | `src/index.tsx` | Quick Access menu and toasts |
@@ -47,6 +49,8 @@ The backend sends every alert as a `live_alert` event: `{kind, title, body, link
 - ESPN's API is undocumented and can return stale data. A match that goes backwards must be seen twice before it is believed.
 - The score decides goal alerts. Scorer details can arrive later than the score.
 - The first sight of a match or news feed is silent. After a gap of more than 5 minutes, send one summary per match.
+- A failed or malformed warning response is never an all-clear. Keep the old warnings and show the failure.
+- A warning is reported as over only when its provider lists nothing, twice in a row.
 - The plugin does not need root. Keep `flags` in `plugin.json` empty.
 - Validate every setting in `settings.merge`.
 
@@ -55,11 +59,12 @@ The backend sends every alert as a `live_alert` event: `{kind, title, body, link
 Version 0.1.0.
 
 - Checked against live ESPN data: goal counts matched the final score in 681 finished matches, and live full time and yellow card alerts arrived.
+- German warnings: 400 of 401 districts answered live. Hanau is too new for the service, so it falls back to Main-Kinzig-Kreis.
 - Not yet checked on a real Steam Deck: menu layout, controller navigation and toast appearance.
 
 ## Next
 
-1. Official warnings for Germany, then the US and UK (sources below).
+1. Official warnings for the US, then the UK (sources below).
 2. Test on a Steam Deck.
 3. More sports.
 4. Decide on the final name before publishing. "Alerty" is also an existing push notification service.
