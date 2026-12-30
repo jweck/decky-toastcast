@@ -84,6 +84,69 @@ def game(period=1, score=(0, 0), state="in", name="STATUS_IN_PROGRESS", detail="
     return espn.parse_event(raw, "nhl")
 
 
+class NewsAndOptional(unittest.TestCase):
+    def service(self, patch):
+        self.now, self.sent, self.calls = [START], [], []
+
+        async def emit(alert):
+            self.sent.append(alert)
+
+        def fetch(source, feed):
+            self.calls.append((source, feed))
+            return [{"id": f"{source}{self.now[0]}", "title": source, "summary": "", "link": "https://x.test", "published": self.now[0]}]
+
+        self.fetch = fetch
+        return Service(settings.merge(settings.DEFAULTS, patch), emit, lambda _: None, clock=lambda: self.now[0])
+
+    def tick(self, service, seconds=0):
+        self.now[0] += seconds
+        self.calls.clear()
+        self.sent.clear()
+        with mock.patch.object(news, "fetch", self.fetch), \
+                mock.patch.object(warnings_de, "fetch", lambda *_: [
+                    {"id": str(self.now[0]), "series": str(self.now[0]), "provider": "X", "headline": "h", "titles": {},
+                     "severity": "Severe", "expires": None}]), \
+                mock.patch.object(espn, "fetch_matches", lambda *_: self.calls.append("scores") or []):
+            asyncio.run(service.tick())
+
+    def test_settings_from_0_7_carry_over(self):
+        saved = settings.merge(settings.DEFAULTS, {"news": {"enabled": True, "region": "uk", "interval": 30}})
+        self.assertEqual(saved["news"], {"interval": 30, "sources": {
+            "bbc": {"enabled": True, "feed": "uk"}, "tagesschau": {"enabled": False, "feed": ""}}})
+        self.assertIs(saved["optional"], True)
+        self.assertEqual(settings.merge(settings.DEFAULTS, saved), saved)
+        bad = settings.merge(saved, {"optional": 0, "news": {"sources": {"x": {"enabled": True}, "bbc": {"feed": "../"}, "tagesschau": 1}}})
+        self.assertEqual(bad, saved)
+
+    def test_each_source_on_its_own(self):
+        both = {"news": {"sources": {"bbc": {"enabled": True}, "tagesschau": {"enabled": True, "feed": "inland/"}}}}
+        service = self.service(both)
+        self.tick(service)
+        self.assertEqual((self.calls, self.sent), ([("bbc", "world"), ("tagesschau", "inland/")], []))  # silent at first
+        self.tick(service, 901)
+        self.assertEqual([a["title"] for a in self.sent], ["📰 BBC News: Worldwide", "📰 tagesschau: Germany"])
+        service.configure(settings.merge(service.settings, {"news": {"sources": {"tagesschau": {"feed": "sport/"}}}}))
+        self.tick(service, 1)
+        self.assertEqual((self.calls, self.sent), ([("tagesschau", "sport/")], []))
+
+    def test_optional_off_keeps_only_warnings(self):
+        service = self.service({"news": {"sources": {"bbc": {"enabled": True}}},
+                                "teams": [{"id": "1", "name": "Reds", "league": "eng.1"}],
+                                "warnings": {"enabled": True, "country": "de", "district": "02000"}})
+        self.tick(service)
+        self.assertIn("scores", self.calls)
+        service.configure(settings.merge(service.settings, {"optional": False}))
+        self.tick(service, 7200)
+        self.assertEqual(self.calls, [])
+        self.assertIn("warning", [a["kind"] for a in self.sent])
+        asyncio.run(service._send(alerts._alert("goal", "", "", game())))
+        self.assertNotIn("goal", [a["kind"] for a in self.sent])
+        service.configure(settings.merge(service.settings, {"optional": True}))
+        self.tick(service, 7200)
+        self.assertIn("scores", self.calls)
+        self.assertNotIn("news", [a["kind"] for a in self.sent])  # no pile of old headlines
+
+
 class PerSport(unittest.TestCase):
     def test_settings_from_0_6_carry_over(self):
         old = {"league": "pwhl", "alerts": {"goal": False, "yellow": False, "halftime": True, "bogus": True}}
@@ -308,7 +371,7 @@ class Polling(unittest.TestCase):
 
         service = Service(config, emit, lambda _: None, clock=lambda: now[0])
         with mock.patch.object(espn, "fetch_matches", fetch), mock.patch.object(warnings_de.http, "get", get), \
-                mock.patch.object(news, "fetch", lambda _: []):
+                mock.patch.object(news, "fetch", lambda *_: []):
             asyncio.run(service.tick())
             self.assertTrue(calls)
             calls.clear()

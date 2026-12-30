@@ -20,7 +20,7 @@ class Service:
         self.seen_at = {}   # id -> time of that snapshot
         self.held = set()   # matches whose last snapshot went backwards
         self.reminded = set()
-        self.news_seen = None
+        self.news = {}      # source -> what was seen, the latest stories, when to check next
         self.error = ""
         self.paused = False  # True while toasts are off or nobody uses the device
         self.configure(settings)
@@ -31,10 +31,15 @@ class Service:
         if old is None or (old["teams"], old["cups"]) != (settings["teams"], settings["cups"]):
             self.schedule_due = 0
             self.live_due = 0
-        if old is None or old["news"] != settings["news"]:
-            self.news_seen = None
-            self.news_items = []
-            self.news_due = 0
+        # After a break the first check is silent again, so no old headlines pile up.
+        resumed = old is None or old["optional"] != settings["optional"]
+        for key, chosen in settings["news"]["sources"].items():
+            if resumed or old["news"]["sources"][key] != chosen:
+                self.news[key] = {"seen": None, "items": [], "due": 0}
+            elif old["news"]["interval"] != settings["news"]["interval"]:
+                self.news[key]["due"] = 0
+        if resumed:
+            self.schedule_due = self.live_due = 0
         if old is None or old["warnings"] != settings["warnings"]:
             self.warnings_due = 0
             self.warnings = []
@@ -68,7 +73,7 @@ class Service:
         return list({m["league"]: None for m in self.followed_matches() if self._is_active(m, now)})
 
     async def _send(self, alert) -> None:
-        if alert and self.settings["alerts"][alert["sport"]].get(alert["kind"], True):
+        if alert and self.settings["optional"] and self.settings["alerts"][alert["sport"]].get(alert["kind"], True):
             await self.emit(alert)
 
     async def _poll(self, leagues: list, live: bool) -> bool:
@@ -112,22 +117,23 @@ class Service:
             self.seen_at.pop(key, None)
         self.reminded = {k for k in self.reminded if k[0] in self.matches}
 
-    async def _poll_news(self, now: float) -> None:
-        config = self.settings["news"]
-        self.news_due = now + config["interval"] * 60
+    async def _poll_news(self, key: str, state: dict, now: float) -> None:
+        source, feed = news.SOURCES[key], self.settings["news"]["sources"][key]["feed"]
+        state["due"] = now + self.settings["news"]["interval"] * 60
         try:
-            items = await asyncio.to_thread(news.fetch, config["region"])
+            items = await asyncio.to_thread(news.fetch, key, feed)
         except Exception as error:
-            self.log(f"news update failed: {error!r}")
-            self.news_due = now + RETRY_SECONDS
+            self.log(f"news update failed for {key}: {error!r}")
+            state["due"] = now + RETRY_SECONDS
             return
-        if self.settings["news"] != config:
-            return  # region changed while loading
-        self.news_items = sorted(items, key=lambda i: -i["published"])[:5]  # for the menu
-        new = news.pick_new(items, self.news_seen, now)
-        self.news_seen = (self.news_seen or set()) | {i["id"] for i in items}
+        if self.news[key] is not state or not self.settings["optional"]:
+            return  # changed while loading
+        items = [{**item, "source": source["name"]} for item in items]
+        state["items"] = sorted(items, key=lambda i: -i["published"])[:5]  # for the menu
+        new = news.pick_new(items, state["seen"], now)
+        state["seen"] = (state["seen"] or set()) | {i["id"] for i in items}
         for item in new:
-            await self.emit({"kind": "news", "title": f"📰 {news.REGIONS[config['region']]}",
+            await self.emit({"kind": "news", "title": f"📰 {source['name']}: {source['feeds'][feed]}",
                              "body": item["title"], "story": item})
 
     async def _poll_warnings(self, now: float) -> None:
@@ -159,6 +165,8 @@ class Service:
         config = self.settings["warnings"]
         if config["enabled"] and config["district"] and now >= self.warnings_due:
             await self._poll_warnings(now)
+        if not self.settings["optional"]:
+            return
         if self.settings["teams"]:
             if now >= self.schedule_due:
                 self.schedule_due = now + SCHEDULE_SECONDS
@@ -171,8 +179,9 @@ class Service:
                 if active:
                     await self._poll(active, live=True)
             await self._remind(self.clock())
-        if self.settings["news"]["enabled"] and now >= self.news_due:
-            await self._poll_news(now)
+        for key, state in list(self.news.items()):
+            if self.settings["news"]["sources"][key]["enabled"] and now >= state["due"]:
+                await self._poll_news(key, state, now)
 
     async def run(self) -> None:
         while True:

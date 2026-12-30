@@ -12,7 +12,7 @@ The same mechanism works for happier news too: how your team is doing in your fa
 
 > **ToastCast is an extra, not a safety system.** It only works while you are using the device: it pauses when Steam sees that nobody is there, and cannot reach you while the device is asleep or offline. A running game counts as active. Also, an alert can be late or missing. Always keep the alerts on your phone switched on.
 
-**Status:** 0.7.0, an early version with little testing on real devices so far. Testers are very welcome.
+**Status:** 0.8.0, an early version with little testing on real devices so far. Testers are very welcome.
 
 ## What it does
 
@@ -31,6 +31,8 @@ The same mechanism works for happier news too: how your team is doing in your fa
 | United States | Included: weather, floods and other warnings from the National Weather Service |
 | Your country | [Help add it](CONTRIBUTING.md#add-a-country) |
 
+**One switch for everything optional:** turn off "Sports and news" at the top of the menu and only official warnings remain. Your teams and news sources are kept.
+
 **Your teams**
 
 - One submenu per sport, each with its own teams and alerts
@@ -42,9 +44,9 @@ The same mechanism works for happier news too: how your team is doing in your fa
 
 **News** (off by default)
 
-- BBC headlines, worldwide or by region
+- BBC News in English, worldwide or by region, and tagesschau in German, by topic
 - Open an alert to read the summary on the spot, without a website or cookie notice. The full article is one button away
-- The latest five headlines are in the menu
+- The latest five headlines of each source are in the menu
 
 After the Deck wakes from sleep, you get one summary per match instead of a burst of old alerts.
 
@@ -83,7 +85,7 @@ pnpm run package
 
 - Scores come from ESPN's public but undocumented API. It has no guarantees and can change. All of its code is in `py_modules/live_alerts/espn.py`, so it can be swapped for another provider.
 - Followed matches are checked every 30 seconds when live. Alerts also depend on how fast ESPN updates.
-- News comes from BBC RSS feeds. They do not mark stories as "breaking", so alerts are for new headlines, at most two per check.
+- News comes from the RSS feeds of the BBC and [tagesschau](https://www.tagesschau.de/infoservices/rssfeeds). tagesschau allows private, non-commercial use only. The feeds do not mark stories as "breaking", so alerts are for new headlines, at most two per source and check.
 - A ruled out goal is announced only after two checks agree, because ESPN sometimes returns stale data.
 - German warnings come from the service behind the NINA app, UK warnings from [GOV.UK Emergency Alerts](https://www.gov.uk/alerts), US warnings from the National Weather Service (`api.weather.gov`). They are checked once a minute.
 - The US source does not carry every non-weather emergency, such as all AMBER or local police alerts.
@@ -91,7 +93,7 @@ pnpm run package
 - UK alerts name their area in words. When ToastCast cannot tell which council area is meant, for example for a stretch of a river, it shows the alert everywhere in the UK and says that the area is unclear.
 - UK alerts are rare. Ordinary Met Office and flood warnings are not included. National tests count as minor, so you only see them with "Minor and above".
 - To preset your state, ToastCast asks [GeoJS](https://www.geojs.io) where your internet address is. This happens only when warnings are on and no country is set yet. Only the country and state are kept, on your device. With a VPN the guess can be wrong.
-- No account, API key or root access is needed. Requests go only to ESPN, the BBC if news is on, and, if warnings are on, `warnung.bund.de`, `www.gov.uk` or `api.weather.gov` and `get.geojs.io` as described above.
+- No account, API key or root access is needed. Requests go only to ESPN, the BBC and tagesschau if you switch them on, and, if warnings are on, `warnung.bund.de`, `www.gov.uk` or `api.weather.gov` and `get.geojs.io` as described above.
 
 ## License
 
@@ -99,4 +101,4 @@ pnpm run package
 
 UK alerts and council names contain public sector information licensed under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/), from GOV.UK Emergency Alerts and the Office for National Statistics. Contains OS data © Crown copyright and database right 2026.
 
-Not affiliated with or endorsed by Valve, ESPN, the BBC, the BBK, the UK government, the National Weather Service or any league.
+Not affiliated with or endorsed by Valve, ESPN, the BBC, tagesschau, the BBK, the UK government, the National Weather Service or any league.

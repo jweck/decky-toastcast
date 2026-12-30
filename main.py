@@ -33,7 +33,8 @@ class Plugin:
         return {"sports": [{"id": key, "name": name, "cups": any(espn.sport_of(league) == key for league in espn.CUPS),
                             "leagues": options({k: v for k, v in espn.LEAGUES.items() if espn.sport_of(k) == key}),
                             "alerts": options(alerts.KINDS[key])} for key, name in espn.SPORTS.items()],
-                "regions": options(news.REGIONS),
+                "news": [{"id": key, "name": s["name"], "language": s["language"], "label": s["label"],
+                          "feeds": options(s["feeds"])} for key, s in news.SOURCES.items()],
                 "levels": options(warnings.LEVELS),
                 "countries": [{"id": key, "name": c.NAME, "state_label": c.STATE_LABEL, "district_label": c.DISTRICT_LABEL,
                                "states": options(c.STATES), "districts": options(c.DISTRICTS),
@@ -79,7 +80,8 @@ class Plugin:
         return {"matches": live + upcoming + finished, "error": self.service.error}
 
     async def get_news(self) -> list:
-        return self.service.news_items
+        stories = [story for state in self.service.news.values() for story in state["items"]]
+        return sorted(stories, key=lambda s: -s["published"])
 
     async def get_warnings(self) -> dict:
         service, now = self.service, time.time()

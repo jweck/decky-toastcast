@@ -1,6 +1,6 @@
 {
   "name": "decky-toastcast",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "ToastCast: official alerts and live scores as toast notifications in Steam Gaming Mode",
   "type": "module",
   "scripts": {

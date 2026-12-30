@@ -57,6 +57,10 @@ People may act on what they read here, so these are not optional:
 - **Ice hockey league:** add its ESPN code to `LEAGUES` and to `HOCKEY` in the same file.
 - **Another sport:** add it to `SPORTS` in `espn.py` and its alerts to `KINDS` in `alerts.py`, and the menu gets its own group. Scores, periods and events differ, so please open an issue first to agree on which moments deserve an alert.
 
+## Add a news source
+
+Add it to `SOURCES` in `py_modules/live_alerts/news.py`. It needs a public RSS feed with summaries, and terms that allow this use. The menu gets its own group for it.
+
 ## Before you open a pull request
 
 - `pnpm test` and `pnpm typecheck` pass.

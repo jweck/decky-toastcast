@@ -5,16 +5,17 @@ import os
 from .alerts import KINDS
 from .countries import COUNTRIES
 from .espn import LEAGUES, full_name, sport_of, valid_team
-from .news import REGIONS
+from .news import SOURCES
 from .warnings import LEVELS
 
 DEFAULTS = {
+    "optional": True,  # False silences sports and news, never warnings
     "teams": [],  # {"id", "name", "league"}
     "leagues": {"soccer": "eng.1", "hockey": "nhl"},  # the ones last looked at in the menu
     "cups": True,
     "lead_minutes": 15,
     "alerts": {sport: {kind: kind != "halftime" for kind in kinds} for sport, kinds in KINDS.items()},
-    "news": {"enabled": False, "region": "world", "interval": 15},
+    "news": {"interval": 15, "sources": {key: {"enabled": False, "feed": next(iter(s["feeds"]))} for key, s in SOURCES.items()}},
     "warnings": {"enabled": False, "country": "", "state": "", "district": "",
                  "level": "Severe", "language": "en", "banner": True},
 }
@@ -59,8 +60,9 @@ def merge(current: dict, patch: dict) -> dict:
     for league in (patch.get("league"), *leagues.values()):
         if isinstance(league, str) and league in LEAGUES:
             result["leagues"][sport_of(league)] = league
-    if isinstance(patch.get("cups"), bool):
-        result["cups"] = patch["cups"]
+    for key in ("cups", "optional"):
+        if isinstance(patch.get(key), bool):
+            result[key] = patch[key]
     if _bounded(patch.get("lead_minutes"), 5, 60):
         result["lead_minutes"] = patch["lead_minutes"]
     if isinstance(patch.get("alerts"), dict):
@@ -70,10 +72,15 @@ def merge(current: dict, patch: dict) -> dict:
                 chosen.update({k: v for k, v in source.items() if k in KINDS[sport] and isinstance(v, bool)})
     if isinstance(patch.get("news"), dict):
         news = patch["news"]
-        if isinstance(news.get("enabled"), bool):
-            result["news"]["enabled"] = news["enabled"]
-        if news.get("region") in REGIONS:
-            result["news"]["region"] = news["region"]
+        sources = news["sources"] if isinstance(news.get("sources"), dict) else {}
+        # Up to 0.7.0 there was only the BBC, without "sources".
+        for key, chosen in (("bbc", {"enabled": news.get("enabled"), "feed": news.get("region")}), *sources.items()):
+            if key in SOURCES and isinstance(chosen, dict):
+                own = result["news"]["sources"][key]
+                if isinstance(chosen.get("enabled"), bool):
+                    own["enabled"] = chosen["enabled"]
+                if isinstance(chosen.get("feed"), str) and chosen["feed"] in SOURCES[key]["feeds"]:
+                    own["feed"] = chosen["feed"]
         if _bounded(news.get("interval"), 5, 60):
             result["news"]["interval"] = news["interval"]
     if isinstance(patch.get("warnings"), dict):

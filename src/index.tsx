@@ -10,30 +10,33 @@ interface Option { id: string; name: string }
 interface Badge { code: string; color: string; second: string; text: string }
 interface Club extends Option { badge: Badge | null }
 interface Team extends Option { league: string }
+interface NewsChoice { enabled: boolean; feed: string }
 interface Settings {
+  optional: boolean;
   teams: Team[];
   leagues: Record<string, string>;
   cups: boolean;
   lead_minutes: number;
   alerts: Record<string, Record<string, boolean>>;
-  news: { enabled: boolean; region: string; interval: number };
+  news: { interval: number; sources: Record<string, NewsChoice> };
   warnings: { enabled: boolean; country: string; state: string; district: string; level: string; language: string; banner: boolean };
 }
 interface Country extends Option { state_label: string; district_label: string; states: Option[]; districts: Option[]; languages: Option[] }
 interface Sport extends Option { cups: boolean; leagues: Option[]; alerts: Option[] }
+interface NewsSource extends Option { language: string; label: string; feeds: Option[] }
 interface Options {
-  sports: Sport[]; regions: Option[]; levels: Option[]; countries: Country[];
+  sports: Sport[]; news: NewsSource[]; levels: Option[]; countries: Country[];
 }
 interface Warnings {
   checked: number | null; failed: boolean; warnings: { id: string; title: string; detail: string }[];
 }
 type Patch = Partial<Omit<Settings, "news" | "alerts" | "warnings">> & {
   alerts?: Record<string, Record<string, boolean>>;
-  news?: Partial<Settings["news"]>;
+  news?: { interval?: number; sources?: Record<string, Partial<NewsChoice>> };
   warnings?: Partial<Settings["warnings"]>;
 };
 interface Match { id: string; state: "pre" | "in" | "post"; start: number; clock: string; text: string; badges: Badge[]; sport: string }
-interface Story { id: string; title: string; summary: string; link: string; published: number }
+interface Story { id: string; title: string; summary: string; link: string; published: number; source: string }
 interface Alert { kind: string; title: string; body: string; link?: string; badges?: Badge[]; sport?: string; severity?: string; banner?: boolean; story?: Story }
 
 const getOptions = callable<[], Options>("get_options");
@@ -214,8 +217,8 @@ function StoryWindow({ story, closeModal }: { story: Story; closeModal?: () => v
   return (
     <ConfirmModal closeModal={closeModal} strTitle={story.title}
       strDescription={<>
-        <div>{story.summary || "The BBC gives no summary for this story."}</div>
-        <div style={{ marginTop: "1em", opacity: 0.7 }}>BBC News, {clock(story.published)}</div>
+        <div>{story.summary || "This story comes without a summary."}</div>
+        <div style={{ marginTop: "1em", opacity: 0.7 }}>{story.source}, {clock(story.published)}</div>
       </>}
       strOKButtonText="Close" onOK={closeModal} onCancel={closeModal} strMiddleButtonText="Open full article"
       onMiddleButton={() => { closeModal?.(); Navigation.NavigateToExternalWeb(story.link); }} />
@@ -396,41 +399,56 @@ function NewsSection({ options, settings, change }: {
   options: Options; settings: Settings["news"]; change: (patch: Patch) => void;
 }) {
   const [stories, setStories] = useState<Story[]>([]);
+  const chosen = JSON.stringify(settings.sources);
+  const active = options.news.some((s) => settings.sources[s.id]!.enabled);
   useEffect(() => {
-    if (!settings.enabled) return undefined;
+    if (!active) return undefined;
     let current = true;
     const refresh = () => { getNews().then((s) => { if (current) setStories(s); }).catch(() => {}); };
     refresh();
     const timer = setInterval(refresh, 5000);
     return () => { current = false; clearInterval(timer); };
-  }, [settings.enabled, settings.region]);
+  }, [active, chosen]);
   return (
     <PanelSection title="News">
-      <PanelSectionRow>
-        <ToggleField label="News alerts" icon={ICONS.news} description="New BBC News headlines"
-          checked={settings.enabled} onChange={(enabled) => change({ news: { enabled } })} />
-      </PanelSectionRow>
-      {settings.enabled && (<>
+      {active && (
         <Group id="headlines" name="Latest headlines" summary={stories.length ? `${stories.length} stories` : "None loaded yet"}>
           {stories.map((story) => (
-            <PanelSectionRow key={story.id}>
-              <Field focusable highlightOnFocus label={story.title} description={clock(story.published)}
+            <PanelSectionRow key={`${story.source} ${story.id}`}>
+              <Field focusable highlightOnFocus label={story.title} description={`${story.source}, ${clock(story.published)}`}
                 onClick={() => showStory(story)} />
             </PanelSectionRow>
           ))}
         </Group>
-        <Group id="news" name="News options" summary={`${nameOf(options.regions, settings.region)}, every ${settings.interval} minutes`}>
-          <PanelSectionRow>
-            <DropdownItem label="Region" rgOptions={toOptions(options.regions)}
-              selectedOption={settings.region} onChange={(o) => change({ news: { region: o.data } })} />
-          </PanelSectionRow>
+      )}
+      {options.news.map((source) => {
+        const choice = settings.sources[source.id]!;
+        const set = (patch: Partial<NewsChoice>) => change({ news: { sources: { [source.id]: patch } } });
+        return (
+          <Group key={source.id} id={`news ${source.id}`} name={source.name} icon={ICONS.news}
+            summary={choice.enabled ? nameOf(source.feeds, choice.feed) : "Off"}>
+            <PanelSectionRow>
+              <ToggleField label={`${source.name} alerts`} description={`New headlines in ${source.language}`}
+                checked={choice.enabled} onChange={(enabled) => set({ enabled })} />
+            </PanelSectionRow>
+            {choice.enabled && (
+              <PanelSectionRow>
+                <DropdownItem label={source.label} rgOptions={toOptions(source.feeds)}
+                  selectedOption={choice.feed} onChange={(o) => set({ feed: o.data })} />
+              </PanelSectionRow>
+            )}
+          </Group>
+        );
+      })}
+      {active && (
+        <Group id="news" name="News options" summary={`Every ${settings.interval} minutes`}>
           <PanelSectionRow>
             <DropdownItem label="Check every"
               rgOptions={[5, 15, 30, 60].map((n) => ({ data: n, label: `${n} minutes` }))}
               selectedOption={settings.interval} onChange={(o) => change({ news: { interval: o.data } })} />
           </PanelSectionRow>
         </Group>
-      </>)}
+      )}
     </PanelSection>
   );
 }
@@ -629,13 +647,18 @@ function Main() {
       {error && <PanelSection><PanelSectionRow>{error}</PanelSectionRow></PanelSection>}
       <PanelSection>
         <PanelSectionRow>
+          <ToggleField label="Sports and news" checked={settings.optional} onChange={(optional) => change({ optional })}
+            description={settings.optional ? "Switch off to get official warnings only."
+              : "Off. Your teams and news sources are kept. Official warnings are not affected."} />
+        </PanelSectionRow>
+        <PanelSectionRow>
           <Field focusable icon={<FaBell />} label="Only works while you are active"
             description="ToastCast pauses when Steam sees that nobody is using the device. A running game counts as active. When you are back, it shows the warnings that still apply." />
         </PanelSectionRow>
       </PanelSection>
       <WarningsSection options={options} settings={settings.warnings} change={change} reload={setSettings} />
-      <NewsSection options={options} settings={settings.news} change={change} />
-      <SportsSection options={options} settings={settings} change={change} />
+      {settings.optional && <NewsSection options={options} settings={settings.news} change={change} />}
+      {settings.optional && <SportsSection options={options} settings={settings} change={change} />}
     </>
   );
 }
