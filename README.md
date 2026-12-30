@@ -12,7 +12,7 @@ The same mechanism works for happier news too: how your team is doing in your fa
 
 > **ToastCast is an extra, not a safety system.** It only works while you are using the device: it pauses when Steam sees that nobody is there, and cannot reach you while the device is asleep or offline. A running game counts as active. Also, an alert can be late or missing. Always keep the alerts on your phone switched on.
 
-**Status:** 0.6.0, an early version with little testing on real devices so far. Testers are very welcome.
+**Status:** 0.7.0, an early version with little testing on real devices so far. Testers are very welcome.
 
 ## What it does
 
@@ -21,6 +21,7 @@ The same mechanism works for happier news too: how your team is doing in your fa
 - Warnings for your district, council area or county, with the minimum severity you choose
 - Country and state are preset for you, and you can change them
 - German warnings in 8 languages
+- Extreme warnings also appear as a large red banner over the game for 30 seconds, while the game keeps running. You can switch the banner off
 - Tells you when a warning is no longer listed
 
 | Country | Status |
@@ -32,6 +33,7 @@ The same mechanism works for happier news too: how your team is doing in your fa
 
 **Your teams**
 
+- One submenu per sport, each with its own teams and alerts
 - Follow any number of teams: soccer in 24 leagues and competitions, ice hockey in the NHL and PWHL
 - Soccer alerts for match starting soon, kick-off, goals, ruled out goals, yellow and red cards, half time and full time
 - Ice hockey alerts for game starting soon, face-off, goals, the end of each period and the final score. The source does not name goal scorers.
@@ -41,6 +43,8 @@ The same mechanism works for happier news too: how your team is doing in your fa
 **News** (off by default)
 
 - BBC headlines, worldwide or by region
+- Open an alert to read the summary on the spot, without a website or cookie notice. The full article is one button away
+- The latest five headlines are in the menu
 
 After the Deck wakes from sleep, you get one summary per match instead of a burst of old alerts.
 

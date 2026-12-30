@@ -38,7 +38,8 @@ def parse(feed: str) -> list:
             continue
         if title and link.startswith("https://"):
             items.append({"id": _tag(raw, "guid").split("#")[0] or link,
-                          "title": title, "link": link, "published": published})
+                          "title": title, "summary": _tag(raw, "description"),
+                          "link": link, "published": published})
     return items
 
 

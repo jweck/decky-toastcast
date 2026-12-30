@@ -30,7 +30,10 @@ class Plugin:
     async def get_options(self) -> dict:
         def options(values):
             return [{"id": key, "name": name} for key, name in values.items()]
-        return {"leagues": options(espn.LEAGUES), "regions": options(news.REGIONS),
+        return {"sports": [{"id": key, "name": name, "cups": any(espn.sport_of(league) == key for league in espn.CUPS),
+                            "leagues": options({k: v for k, v in espn.LEAGUES.items() if espn.sport_of(k) == key}),
+                            "alerts": options(alerts.KINDS[key])} for key, name in espn.SPORTS.items()],
+                "regions": options(news.REGIONS),
                 "levels": options(warnings.LEVELS),
                 "countries": [{"id": key, "name": c.NAME, "state_label": c.STATE_LABEL, "district_label": c.DISTRICT_LABEL,
                                "states": options(c.STATES), "districts": options(c.DISTRICTS),
@@ -63,13 +66,20 @@ class Plugin:
     async def get_matches(self) -> dict:
         matches = [{"id": m["id"], "state": m["state"], "start": m["start"], "clock": m["clock"],
                     "text": f"{m['home']['name']} vs {m['away']['name']}" if m["state"] == "pre"
-                    else alerts.score_line(m), "badges": alerts.badges(m)}
+                    else alerts.score_line(m), "badges": alerts.badges(m), "sport": m["sport"]}
                    for m in self.service.followed_matches()]
         # Live first, then upcoming, then the latest results.
         live = [m for m in matches if m["state"] == "in"]
-        upcoming = [m for m in matches if m["state"] == "pre"][:4]
+        # Each sport keeps a place, so that frequent games of one do not push out the others.
+        planned = [m for m in matches if m["state"] == "pre"]
+        first = {m["sport"]: m for m in reversed(planned)}.values()
+        others = [m for m in planned if m not in first]
+        upcoming = sorted([*first, *others[:max(0, 4 - len(first))]], key=lambda m: m["start"])
         finished = [m for m in matches if m["state"] == "post"][-2:]
         return {"matches": live + upcoming + finished, "error": self.service.error}
+
+    async def get_news(self) -> list:
+        return self.service.news_items
 
     async def get_warnings(self) -> dict:
         service, now = self.service, time.time()

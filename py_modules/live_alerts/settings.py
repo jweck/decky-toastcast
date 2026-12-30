@@ -2,21 +2,21 @@ import copy
 import json
 import os
 
+from .alerts import KINDS
 from .countries import COUNTRIES
-from .espn import LEAGUES, full_name, valid_team
+from .espn import LEAGUES, full_name, sport_of, valid_team
 from .news import REGIONS
 from .warnings import LEVELS
 
 DEFAULTS = {
     "teams": [],  # {"id", "name", "league"}
-    "league": "eng.1",  # the one last looked at in the menu
+    "leagues": {"soccer": "eng.1", "hockey": "nhl"},  # the ones last looked at in the menu
     "cups": True,
     "lead_minutes": 15,
-    "alerts": {"reminder": True, "kickoff": True, "goal": True, "yellow": True,
-               "red": True, "halftime": False, "fulltime": True},
+    "alerts": {sport: {kind: kind != "halftime" for kind in kinds} for sport, kinds in KINDS.items()},
     "news": {"enabled": False, "region": "world", "interval": 15},
     "warnings": {"enabled": False, "country": "", "state": "", "district": "",
-                 "level": "Severe", "language": "en"},
+                 "level": "Severe", "language": "en", "banner": True},
 }
 
 
@@ -54,15 +54,20 @@ def merge(current: dict, patch: dict) -> dict:
                         "league": t["league"]}
                 teams[team["id"]] = team
         result["teams"] = list(teams.values())
-    if isinstance(patch.get("league"), str) and patch["league"] in LEAGUES:
-        result["league"] = patch["league"]
+    # Up to 0.6.0 there was one "league" and one list of alerts for all sports.
+    leagues = patch["leagues"] if isinstance(patch.get("leagues"), dict) else {}
+    for league in (patch.get("league"), *leagues.values()):
+        if isinstance(league, str) and league in LEAGUES:
+            result["leagues"][sport_of(league)] = league
     if isinstance(patch.get("cups"), bool):
         result["cups"] = patch["cups"]
     if _bounded(patch.get("lead_minutes"), 5, 60):
         result["lead_minutes"] = patch["lead_minutes"]
     if isinstance(patch.get("alerts"), dict):
-        result["alerts"].update({k: v for k, v in patch["alerts"].items()
-                                 if k in DEFAULTS["alerts"] and isinstance(v, bool)})
+        for sport, chosen in result["alerts"].items():
+            own = patch["alerts"].get(sport)
+            for source in (patch["alerts"], own if isinstance(own, dict) else {}):
+                chosen.update({k: v for k, v in source.items() if k in KINDS[sport] and isinstance(v, bool)})
     if isinstance(patch.get("news"), dict):
         news = patch["news"]
         if isinstance(news.get("enabled"), bool):
@@ -75,6 +80,8 @@ def merge(current: dict, patch: dict) -> dict:
         warnings = patch["warnings"]
         if isinstance(warnings.get("enabled"), bool):
             result["warnings"]["enabled"] = warnings["enabled"]
+        if isinstance(warnings.get("banner"), bool):
+            result["warnings"]["banner"] = warnings["banner"]
         _merge_region(result["warnings"], warnings)
         source = COUNTRIES.get(result["warnings"]["country"])
         for key, allowed in (("level", LEVELS), ("language", source.LANGUAGES if source else ())):

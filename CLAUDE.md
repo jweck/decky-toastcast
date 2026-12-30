@@ -21,7 +21,7 @@ The last command writes `out/toastcast.zip`. The plugin itself only runs inside 
 
 1. Copy `out/toastcast.zip` to the Deck.
 2. In Decky, turn on Developer Mode, then choose Developer > Install Plugin from ZIP File.
-3. Open ToastCast and press "Send a test warning" under Warning options, or "Send a test goal" under Match alerts.
+3. Open ToastCast and press "Send a test warning" under Warning options, or "Send a test banner" there, or "Send a test goal" under Reminder and test.
 
 ## Layout
 
@@ -51,6 +51,9 @@ The backend sends every alert as a `live_alert` event: `{kind, title, body, link
 - ESPN rejects date ranges (HTTP 400). Ask for one month (`YYYYMM`) or one day (`YYYYMMDD`).
 - ESPN's API is undocumented and can return stale data. A match that goes backwards must be seen twice before it is believed.
 - The score decides goal alerts. Scorer details can arrive later than the score.
+- Settings hold `leagues` and `alerts` per sport. `settings.merge` still accepts the single `league` and flat `alerts` of 0.6.0 and earlier.
+- A news alert opens `StoryWindow` with the summary from the feed, not the BBC site, because its cookie notice is hard to use with a controller. Do not click such notices away for the user.
+- The banner and the news window use Steam's internal `CompositionStateStore` to be drawn over a game. Steam can change it, so the toast is always sent too. Every request must be released, or Steam's window stays on top of the game.
 - Hockey ids carry the league (`nhl:10`), because soccer uses the same numbers. The winner of a shootout gets one extra goal in the score, which is not a goal alert. In the regular season, period 5 is the shootout.
 - The first sight of a match or news feed is silent. After a gap of more than 5 minutes, send one summary per match.
 - A failed or malformed warning response is never an all-clear. Keep the old warnings and show the failure.
@@ -67,7 +70,7 @@ The backend sends every alert as a `live_alert` event: `{kind, title, body, link
 
 ## Status
 
-Version 0.6.0.
+Version 0.7.0.
 
 - Checked against live ESPN data: goal counts matched the final score in 681 finished matches, and live full time and yellow card alerts arrived.
 - German warnings: 400 of 401 districts answered live. Hanau is too new for the service, so it falls back to Main-Kinzig-Kreis.

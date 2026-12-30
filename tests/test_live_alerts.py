@@ -84,6 +84,57 @@ def game(period=1, score=(0, 0), state="in", name="STATUS_IN_PROGRESS", detail="
     return espn.parse_event(raw, "nhl")
 
 
+class PerSport(unittest.TestCase):
+    def test_settings_from_0_6_carry_over(self):
+        old = {"league": "pwhl", "alerts": {"goal": False, "yellow": False, "halftime": True, "bogus": True}}
+        saved = settings.merge(settings.DEFAULTS, old)
+        self.assertEqual(saved["leagues"], {"soccer": "eng.1", "hockey": "pwhl"})
+        self.assertNotIn("league", saved)
+        for sport in ("soccer", "hockey"):
+            self.assertEqual(set(saved["alerts"][sport]), set(alerts.KINDS[sport]))
+            self.assertIs(saved["alerts"][sport]["goal"], False)
+            self.assertIs(saved["alerts"][sport]["halftime"], True)
+            self.assertIs(saved["alerts"][sport]["fulltime"], True)
+        self.assertIs(saved["alerts"]["soccer"]["yellow"], False)
+        self.assertEqual(settings.merge(settings.DEFAULTS, saved), saved)
+
+    def test_one_sport_does_not_change_the_other(self):
+        saved = settings.merge(settings.DEFAULTS, {"alerts": {"hockey": {"goal": False, "red": True, "x": 1}, "chess": {"goal": True}},
+                                                   "leagues": {"soccer": "ger.1", "hockey": ["nhl"]}})
+        self.assertEqual((saved["alerts"]["soccer"]["goal"], saved["alerts"]["hockey"]["goal"]), (True, False))
+        self.assertNotIn("red", saved["alerts"]["hockey"])
+        self.assertNotIn("chess", saved["alerts"])
+        self.assertEqual(saved["leagues"], {"soccer": "ger.1", "hockey": "nhl"})
+        self.assertIs(settings.DEFAULTS["alerts"]["hockey"]["goal"], True)
+
+    def test_switched_off_alerts_stay_silent(self):
+        sent = []
+
+        async def emit(alert):
+            sent.append((alert["sport"], alert["kind"]))
+
+        config = settings.merge(settings.DEFAULTS, {"alerts": {"hockey": {"goal": False}}})
+        service = Service(config, emit, lambda _: None, clock=lambda: START)
+        for match in (game(), espn.parse_event(event("in", (0, 0)), "eng.1")):
+            asyncio.run(service._send(alerts._alert("goal", "", "", match)))
+        self.assertEqual(sent, [("soccer", "goal")])
+
+    def test_banner_only_for_extreme_warnings_and_when_on(self):
+        for on in (True, False):
+            sent = []
+
+            async def emit(alert):
+                sent.append((alert["severity"], alert["banner"]))
+
+            found = [{"id": level, "series": level, "provider": "X", "headline": level, "titles": {}, "severity": level, "expires": None}
+                     for level in ("Extreme", "Severe", "Odd")]
+            config = settings.merge(settings.DEFAULTS, {"warnings": {"enabled": True, "country": "us", "district": "48201", "banner": on}})
+            service = Service(config, emit, lambda _: None, clock=lambda: START)
+            with mock.patch.object(warnings_us, "fetch", lambda *_: found):
+                asyncio.run(service.tick())
+            self.assertEqual(sorted(sent), [("Extreme", on), ("Odd", False), ("Severe", False)])
+
+
 class Hockey(unittest.TestCase):
     def titles(self, prev, cur):
         return [a["title"] for a in alerts.diff(prev, cur, 30)]
@@ -156,6 +207,9 @@ class Parsing(unittest.TestCase):
         <guid isPermaLink="false">https://x.test/1#0</guid><pubDate>Sat, 26 Dec 2026 16:00:00 GMT</pubDate></item>
         <item><title>Q &amp; A</title><link>javascript:x</link><pubDate>Sat, 26 Dec 2026 16:00:00 GMT</pubDate></item>"""
         [item] = news.parse(feed)
+        self.assertEqual(item["summary"], "")
+        with_text = feed.replace("<link>https", "<description><![CDATA[Why & how]]></description><link>https", 1)
+        self.assertEqual(news.parse(with_text)[0]["summary"], "Why & how")
         self.assertEqual((item["title"], item["id"]), ("A & B", "https://x.test/1"))
         self.assertEqual(news.pick_new([item], None, START), [])
         self.assertEqual(news.pick_new([item], set(), START + 60), [item])
@@ -422,7 +476,7 @@ class UnitedStates(unittest.TestCase):
         self.assertEqual(settings.merge(settings.DEFAULTS, saved), saved)
         old = {"enabled": True, "district": "02000", "level": "Severe", "language": "de"}  # saved by 0.1.0
         self.assertEqual(settings.merge(settings.DEFAULTS, {"warnings": old})["warnings"],
-                         {**old, "country": "de", "state": "02"})
+                         {**old, "country": "de", "state": "02", "banner": True})
 
     def test_state_clears_or_fills_the_district(self):
         def after(*patches):

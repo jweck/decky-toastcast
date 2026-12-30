@@ -32,10 +32,11 @@ LEAGUES = {
     "uefa.europa": "Europa League",
     "uefa.europa.conf": "Conference League",
     "fifa.world": "World Cup",
-    "nhl": "NHL (ice hockey)",
-    "pwhl": "PWHL (women's ice hockey)",
+    "nhl": "NHL",
+    "pwhl": "PWHL (women)",
 }
 HOCKEY = {"nhl", "pwhl"}
+SPORTS = {"soccer": "Soccer", "hockey": "Ice hockey"}
 
 _UEFA = ["uefa.champions", "uefa.europa", "uefa.europa.conf"]
 # Other competitions a team from each league can appear in. Team ids are shared.
@@ -103,6 +104,10 @@ def full_name(team_id: str, name: str) -> str:
     return NAMES.get(team_id, (name,))[0]
 
 
+def sport_of(league: str) -> str:
+    return "hockey" if league in HOCKEY else "soccer"
+
+
 def team_id(raw, league: str) -> str:
     """Soccer leagues share their team ids. Hockey ids start from 1 again, so they carry the league."""
     return f"{league}:{raw}" if league in HOCKEY else str(raw)
@@ -114,7 +119,7 @@ def valid_team(id_: str, league) -> bool:
 
 
 def _url(league: str, page: str) -> str:
-    return f"{BASE}/{'hockey' if league in HOCKEY else 'soccer'}/{league}/{page}"
+    return f"{BASE}/{sport_of(league)}/{league}/{page}"
 
 
 def _int(value) -> int:
@@ -169,7 +174,7 @@ def parse_event(event: dict, league: str) -> dict:
     return {
         "id": team_id(event["id"], league),
         "league": league,
-        "sport": "hockey" if league in HOCKEY else "soccer",
+        "sport": sport_of(league),
         "period": period,
         "period_over": status["type"].get("name") == "STATUS_END_PERIOD" or detail.startswith("End"),
         "shootout": league in HOCKEY and ("SO" in detail or "shootout" in detail.lower()

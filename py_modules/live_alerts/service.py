@@ -33,6 +33,7 @@ class Service:
             self.live_due = 0
         if old is None or old["news"] != settings["news"]:
             self.news_seen = None
+            self.news_items = []
             self.news_due = 0
         if old is None or old["warnings"] != settings["warnings"]:
             self.warnings_due = 0
@@ -67,7 +68,7 @@ class Service:
         return list({m["league"]: None for m in self.followed_matches() if self._is_active(m, now)})
 
     async def _send(self, alert) -> None:
-        if alert and self.settings["alerts"].get(alert["kind"], True):
+        if alert and self.settings["alerts"][alert["sport"]].get(alert["kind"], True):
             await self.emit(alert)
 
     async def _poll(self, leagues: list, live: bool) -> bool:
@@ -122,11 +123,12 @@ class Service:
             return
         if self.settings["news"] != config:
             return  # region changed while loading
+        self.news_items = sorted(items, key=lambda i: -i["published"])[:5]  # for the menu
         new = news.pick_new(items, self.news_seen, now)
         self.news_seen = (self.news_seen or set()) | {i["id"] for i in items}
         for item in new:
             await self.emit({"kind": "news", "title": f"📰 {news.REGIONS[config['region']]}",
-                             "body": item["title"], "link": item["link"]})
+                             "body": item["title"], "story": item})
 
     async def _poll_warnings(self, now: float) -> None:
         config = self.settings["warnings"]
@@ -144,7 +146,9 @@ class Service:
         self.warnings, self.warnings_ok_at, self.warnings_failed = active, now, False
         new, over = self.tracker.update(active, config["level"])
         for warning in new:
-            await self.emit(warnings.started(warning, source.place(district), source.LINK, language, now))
+            alert = warnings.started(warning, source.place(district), source.LINK, language, now)
+            await self.emit({**alert, "severity": warning["severity"],
+                             "banner": config["banner"] and warning["severity"] == "Extreme"})
         for warning in over:
             await self.emit(warnings.ended(warning, source.place(district), source.LINK, language))
 

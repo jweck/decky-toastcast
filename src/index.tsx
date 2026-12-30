@@ -1,8 +1,8 @@
 import {
-  ButtonItem, DropdownItem, Field, Navigation, PanelSection, PanelSectionRow,
-  Router, SliderField, ToggleField, staticClasses,
+  ButtonItem, ConfirmModal, DropdownItem, Field, Navigation, PanelSection, PanelSectionRow,
+  Router, SliderField, ToggleField, showModal, staticClasses,
 } from "@decky/ui";
-import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
+import { addEventListener, callable, definePlugin, removeEventListener, routerHook, toaster } from "@decky/api";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { FaBell, FaBellSlash, FaChevronDown, FaChevronRight, FaExclamationTriangle, FaFutbol, FaHockeyPuck, FaNewspaper } from "react-icons/fa";
 
@@ -12,27 +12,29 @@ interface Club extends Option { badge: Badge | null }
 interface Team extends Option { league: string }
 interface Settings {
   teams: Team[];
-  league: string;
+  leagues: Record<string, string>;
   cups: boolean;
   lead_minutes: number;
-  alerts: Record<string, boolean>;
+  alerts: Record<string, Record<string, boolean>>;
   news: { enabled: boolean; region: string; interval: number };
-  warnings: { enabled: boolean; country: string; state: string; district: string; level: string; language: string };
+  warnings: { enabled: boolean; country: string; state: string; district: string; level: string; language: string; banner: boolean };
 }
 interface Country extends Option { state_label: string; district_label: string; states: Option[]; districts: Option[]; languages: Option[] }
+interface Sport extends Option { cups: boolean; leagues: Option[]; alerts: Option[] }
 interface Options {
-  leagues: Option[]; regions: Option[]; levels: Option[]; countries: Country[];
+  sports: Sport[]; regions: Option[]; levels: Option[]; countries: Country[];
 }
 interface Warnings {
   checked: number | null; failed: boolean; warnings: { id: string; title: string; detail: string }[];
 }
 type Patch = Partial<Omit<Settings, "news" | "alerts" | "warnings">> & {
-  alerts?: Record<string, boolean>;
+  alerts?: Record<string, Record<string, boolean>>;
   news?: Partial<Settings["news"]>;
   warnings?: Partial<Settings["warnings"]>;
 };
-interface Match { id: string; state: "pre" | "in" | "post"; start: number; clock: string; text: string; badges: Badge[] }
-interface Alert { kind: string; title: string; body: string; link?: string; badges?: Badge[]; sport?: string }
+interface Match { id: string; state: "pre" | "in" | "post"; start: number; clock: string; text: string; badges: Badge[]; sport: string }
+interface Story { id: string; title: string; summary: string; link: string; published: number }
+interface Alert { kind: string; title: string; body: string; link?: string; badges?: Badge[]; sport?: string; severity?: string; banner?: boolean; story?: Story }
 
 const getOptions = callable<[], Options>("get_options");
 const getSettings = callable<[], Settings>("get_settings");
@@ -41,6 +43,7 @@ const detectRegion = callable<[string, string], Settings>("detect_region");
 const getTeams = callable<[string], Club[]>("get_teams");
 const getMatches = callable<[], { matches: Match[]; error: string }>("get_matches");
 
+const getNews = callable<[], Story[]>("get_news");
 const getWarnings = callable<[], Warnings>("get_warnings");
 
 const setActive = callable<[boolean], void>("set_active");
@@ -102,23 +105,18 @@ function watch() {
   return () => { clearInterval(timer); stopActivity(); };
 }
 
-const ALERTS: [string, string][] = [
-  ["reminder", "Match starting soon"], ["kickoff", "Kick-off or face-off"], ["goal", "Goals"],
-  ["yellow", "Yellow cards (soccer)"], ["red", "Red cards (soccer)"],
-  ["halftime", "Half time or end of period"], ["fulltime", "Final score"],
-];
-
 const toOptions = (items: Option[]) => items.map((i) => ({ data: i.id, label: i.name }));
 
-const when = (m: Match) =>
-  m.state === "in" ? `LIVE ${m.clock}` : m.state === "post" ? "Finished"
-    : new Date(m.start * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+const clock = (seconds: number) =>
+  new Date(seconds * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
+
+const when = (m: Match) => m.state === "in" ? `LIVE ${m.clock}` : m.state === "post" ? "Finished" : clock(m.start);
 
 // One icon and colour per category, the same in alerts and in the menu.
-const ICONS = {
+const ICONS: Record<string, ReactNode> = {
   warning: <FaExclamationTriangle color="#ff9f1a" />,
   news: <FaNewspaper color="#4aa8ff" />,
-  sports: <FaFutbol color="#5fd068" />,
+  soccer: <FaFutbol color="#5fd068" />,
   hockey: <FaHockeyPuck color="#5fd068" />,
 };
 
@@ -148,17 +146,98 @@ const picture = (icon: ReactNode) => (
   </div>
 );
 
+const BANNER_SECONDS = 30;
+const TIMER_SOUND = 27; // Steam's "timer expired", unlike the usual toast sound
+let banners: Alert[] = [];
+let bannersChanged = () => {};
+
+function showBanner(alert: Alert) {
+  banners = [...banners, alert];
+  bannersChanged();
+}
+
+const DRAW_ONLY = 1; // like toasts: the game keeps the controller
+const TAKE_CONTROLLER = 2; // like Steam's own menus
+
+// Asks Steam to draw its window over the running game. Returns the function that ends it.
+function drawOverGame(level = DRAW_ONLY) {
+  const name = `ToastCast ${level}`;
+  try {
+    const store = (Router as any).WindowStore?.GamepadUIMainWindowInstance?.CompositionStateStore;
+    store.AddMinimumCompositionStateRequest(level, name);
+    return () => { try { store.RemoveMinimumCompositionStateRequest(level, name); } catch { /* window closed */ } };
+  } catch {
+    return () => {}; // the toast still arrives
+  }
+}
+
+function BannerView({ alert, done }: { alert: Alert; done: () => void }) {
+  useEffect(() => {
+    const release = drawOverGame();
+    const timer = setTimeout(done, BANNER_SECONDS * 1000);
+    return () => { clearTimeout(timer); release(); };
+  }, [alert]);
+  return (
+    <div style={{
+      position: "fixed", top: 0, left: 0, right: 0, zIndex: 7100, pointerEvents: "none", boxSizing: "border-box",
+      display: "flex", alignItems: "center", gap: "2vw", padding: "2.2vh 4vw", background: "#b00020", color: "#ffffff",
+      borderBottom: "4px solid #ffffff", boxShadow: "0 6px 24px rgba(0, 0, 0, 0.6)",
+    }}>
+      <FaExclamationTriangle style={{ fontSize: "8vh", flexShrink: 0 }} />
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: "4.6vh", lineHeight: 1.2, fontWeight: 700 }}>{alert.title.replace(/^🚨\s*/u, "")}</div>
+        <div style={{
+          fontSize: "3.4vh", lineHeight: 1.3, overflow: "hidden",
+          display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical",
+        }}>{alert.body}</div>
+        <div style={{ fontSize: "2.6vh", lineHeight: 1.4 }}>Follow the official instructions. Details are in ToastCast.</div>
+      </div>
+    </div>
+  );
+}
+
+// Lives outside the menu, so it can appear at any time. Several warnings follow each other.
+function Banner() {
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    bannersChanged = () => redraw((n) => n + 1);
+    bannersChanged();
+    return () => { bannersChanged = () => {}; };
+  }, []);
+  const [alert] = banners;
+  return alert ? <BannerView alert={alert} done={() => { banners = banners.slice(1); bannersChanged(); }} /> : null;
+}
+
+// The summary comes with the feed, so reading it needs no website and no cookie notice.
+function StoryWindow({ story, closeModal }: { story: Story; closeModal?: () => void }) {
+  useEffect(() => drawOverGame(TAKE_CONTROLLER), []);
+  return (
+    <ConfirmModal closeModal={closeModal} strTitle={story.title}
+      strDescription={<>
+        <div>{story.summary || "The BBC gives no summary for this story."}</div>
+        <div style={{ marginTop: "1em", opacity: 0.7 }}>BBC News, {clock(story.published)}</div>
+      </>}
+      strOKButtonText="Close" onOK={closeModal} onCancel={closeModal} strMiddleButtonText="Open full article"
+      onMiddleButton={() => { closeModal?.(); Navigation.NavigateToExternalWeb(story.link); }} />
+  );
+}
+const showStory = (story: Story) => { showModal(<StoryWindow story={story} />); };
+
 function showAlert(alert: Alert) {
   const warning = alert.kind === "warning";
   const link = alert.link;
+  const serious = alert.severity === "Extreme" || alert.severity === "Severe";
+  if (alert.banner) showBanner(alert);
+  // Always the toast too: the banner depends on parts of Steam that can change.
   toaster.toast({
     title: alert.title,
     body: alert.body,
     logo: picture(warning ? ICONS.warning : alert.kind === "news" ? ICONS.news
-      : alert.badges?.length ? <Badges badges={alert.badges} /> : alert.sport === "hockey" ? ICONS.hockey : ICONS.sports),
-    duration: warning ? 15000 : 8000,
+      : alert.badges?.length ? <Badges badges={alert.badges} /> : ICONS[alert.sport ?? "soccer"]),
+    duration: serious ? 30000 : warning ? 15000 : 8000,
     critical: warning,
-    onClick: link ? () => Navigation.NavigateToExternalWeb(link) : undefined,
+    ...(serious && { sound: TIMER_SOUND }),
+    onClick: alert.story ? () => showStory(alert.story!) : link ? () => Navigation.NavigateToExternalWeb(link) : undefined,
   });
 }
 
@@ -167,12 +246,12 @@ const groups: Record<string, boolean> = {};
 
 // A row that shows the current choice and opens the settings behind it.
 // Until the user opens or closes it, it is open only when something still has to be chosen.
-function Group({ name, summary, icon, needed = false, children }: {
-  name: string; summary: string; icon?: ReactNode; needed?: boolean; children: ReactNode;
+function Group({ id, name, summary, icon, needed = false, children }: {
+  id: string; name: string; summary: string; icon?: ReactNode; needed?: boolean; children: ReactNode;
 }) {
   const [, redraw] = useState(0);
-  const open = groups[name] ?? needed;
-  const toggle = () => { groups[name] = !open; redraw((n) => n + 1); };
+  const open = groups[id] ?? needed;
+  const toggle = () => { groups[id] = !open; redraw((n) => n + 1); };
   return (
     <>
       <PanelSectionRow>
@@ -253,7 +332,7 @@ function WarningsSection({ options, settings, change, reload }: {
           {active && !!status?.checked && !status.failed && !status.warnings.length && (
             <PanelSectionRow><Field focusable label="No warnings listed" description={checked} /></PanelSectionRow>
           )}
-          <Group name="Region" needed={!active}
+          <Group id="region" name="Region" needed={!active}
             summary={[nameOf(country?.districts, settings.district), nameOf(country?.states, settings.state), country?.name]
               .filter((n, i, all) => n && all.indexOf(n) === i).join(", ") || "Not chosen yet"}>
             <PanelSectionRow>
@@ -274,7 +353,7 @@ function WarningsSection({ options, settings, change, reload }: {
               </PanelSectionRow>
             )}
           </Group>
-          <Group name="Warning options" summary={[nameOf(options.levels, settings.level),
+          <Group id="warnings" name="Warning options" summary={[nameOf(options.levels, settings.level),
             country && country.languages.length > 1 ? nameOf(country.languages, settings.language) : ""].filter(Boolean).join(", ")}>
             <PanelSectionRow>
               <DropdownItem label="Alert me for" rgOptions={toOptions(options.levels)} selectedOption={settings.level}
@@ -288,8 +367,21 @@ function WarningsSection({ options, settings, change, reload }: {
               </PanelSectionRow>
             )}
             <PanelSectionRow>
+              <ToggleField label="Banner for extreme warnings" checked={settings.banner} onChange={(banner) => set({ banner })}
+                description="A large red bar over the game for 30 seconds. The game keeps running." />
+            </PanelSectionRow>
+            {settings.banner && (
+              <PanelSectionRow>
+                <ButtonItem layout="below" onClick={() => showAlert({
+                  kind: "warning", severity: "Extreme", banner: true,
+                  title: `TEST: Extreme warning: ${nameOf(country?.districts, settings.district) || "your region"}`,
+                  body: "This is only a test. There is no real warning.",
+                })}>Send a test banner</ButtonItem>
+              </PanelSectionRow>
+            )}
+            <PanelSectionRow>
               <ButtonItem layout="below" onClick={() => showAlert({
-                kind: "warning", title: `TEST: Severe warning: ${nameOf(country?.districts, settings.district) || "your region"}`,
+                kind: "warning", severity: "Severe", title: `TEST: Severe warning: ${nameOf(country?.districts, settings.district) || "your region"}`,
                 body: "This is only a test. There is no real warning.",
               })}>Send a test warning</ButtonItem>
             </PanelSectionRow>
@@ -303,14 +395,31 @@ function WarningsSection({ options, settings, change, reload }: {
 function NewsSection({ options, settings, change }: {
   options: Options; settings: Settings["news"]; change: (patch: Patch) => void;
 }) {
+  const [stories, setStories] = useState<Story[]>([]);
+  useEffect(() => {
+    if (!settings.enabled) return undefined;
+    let current = true;
+    const refresh = () => { getNews().then((s) => { if (current) setStories(s); }).catch(() => {}); };
+    refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => { current = false; clearInterval(timer); };
+  }, [settings.enabled, settings.region]);
   return (
     <PanelSection title="News">
       <PanelSectionRow>
         <ToggleField label="News alerts" icon={ICONS.news} description="New BBC News headlines"
           checked={settings.enabled} onChange={(enabled) => change({ news: { enabled } })} />
       </PanelSectionRow>
-      {settings.enabled && (
-        <Group name="News options" summary={`${nameOf(options.regions, settings.region)}, every ${settings.interval} minutes`}>
+      {settings.enabled && (<>
+        <Group id="headlines" name="Latest headlines" summary={stories.length ? `${stories.length} stories` : "None loaded yet"}>
+          {stories.map((story) => (
+            <PanelSectionRow key={story.id}>
+              <Field focusable highlightOnFocus label={story.title} description={clock(story.published)}
+                onClick={() => showStory(story)} />
+            </PanelSectionRow>
+          ))}
+        </Group>
+        <Group id="news" name="News options" summary={`${nameOf(options.regions, settings.region)}, every ${settings.interval} minutes`}>
           <PanelSectionRow>
             <DropdownItem label="Region" rgOptions={toOptions(options.regions)}
               selectedOption={settings.region} onChange={(o) => change({ news: { region: o.data } })} />
@@ -321,25 +430,101 @@ function NewsSection({ options, settings, change }: {
               selectedOption={settings.interval} onChange={(o) => change({ news: { interval: o.data } })} />
           </PanelSectionRow>
         </Group>
-      )}
+      </>)}
     </PanelSection>
+  );
+}
+
+// Teams of a league, loaded once per start. A failed load can be tried again.
+const clubs: Record<string, Promise<Club[]>> = {};
+const loadClubs = (league: string) => clubs[league] ??= getTeams(league).catch((error) => {
+  delete clubs[league];
+  throw error;
+});
+
+function SportGroup({ sport, settings, badges, change }: {
+  sport: Sport; settings: Settings; badges: Record<string, Badge | null>; change: (patch: Patch) => void;
+}) {
+  const league = settings.leagues[sport.id]!;
+  const followed = settings.teams.filter((t) => sport.leagues.some((l) => l.id === t.league));
+  const names = followed.map((t) => t.name);
+  return (
+    <Group id={sport.id} name={sport.name} icon={ICONS[sport.id]}
+      summary={names.length > 2 ? `${names[0]} + ${names.length - 1} more` : names.join(", ") || "Not followed"}>
+      <PanelSectionRow>
+        <DropdownItem label="League" rgOptions={toOptions(sport.leagues)} selectedOption={league}
+          onChange={(o) => change({ leagues: { [sport.id]: o.data } })} />
+      </PanelSectionRow>
+      <TeamPicker key={`${league} ${followed.length}`} league={league}
+        follow={(team) => change({ teams: [...settings.teams.filter((t) => t.id !== team.id), { id: team.id, name: team.name, league }] })} />
+      {followed.map((t) => (
+        <PanelSectionRow key={t.id}>
+          <ButtonItem layout="below" label={t.name}
+            icon={badges[t.id] ? <TeamBadge badge={badges[t.id]!} small /> : undefined}
+            onClick={() => change({ teams: settings.teams.filter((x) => x.id !== t.id) })}>
+            Unfollow
+          </ButtonItem>
+        </PanelSectionRow>
+      ))}
+      {!!followed.length && sport.cups && (
+        <PanelSectionRow>
+          <ToggleField label="Include cups" description="Domestic cups and continental competitions"
+            checked={settings.cups} onChange={(cups) => change({ cups })} />
+        </PanelSectionRow>
+      )}
+      {!!followed.length && (
+        <Group id={`${sport.id} alerts`} name={`${sport.name} alerts`}
+          summary={`${sport.alerts.filter((a) => settings.alerts[sport.id]![a.id]).length} of ${sport.alerts.length} on`}>
+          {sport.alerts.map((a) => (
+            <PanelSectionRow key={a.id}>
+              <ToggleField label={a.name} checked={settings.alerts[sport.id]![a.id]!}
+                onChange={(on) => change({ alerts: { [sport.id]: { [a.id]: on } } })} />
+            </PanelSectionRow>
+          ))}
+        </Group>
+      )}
+    </Group>
+  );
+}
+
+function TeamPicker({ league, follow }: { league: string; follow: (team: Club) => void }) {
+  const [teams, setTeams] = useState<Club[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let current = true;
+    setFailed(false);
+    loadClubs(league)
+      .then((t) => { if (current) setTeams(t); })
+      .catch(() => { if (current) setFailed(true); });
+    return () => { current = false; };
+  }, [league, attempt]);
+  return (
+    <PanelSectionRow>
+      {failed ? (
+        <ButtonItem layout="below" label="Teams could not load" onClick={() => setAttempt(attempt + 1)}>
+          Try again
+        </ButtonItem>
+      ) : (
+        <DropdownItem label="Follow a team" rgOptions={toOptions(teams)} selectedOption={null}
+          strDefaultLabel={teams.length ? "Choose a team" : "Loading..."} disabled={!teams.length}
+          onChange={(o) => { const team = teams.find((t) => t.id === o.data); if (team) follow(team); }} />
+      )}
+    </PanelSectionRow>
   );
 }
 
 function SportsSection({ options, settings, change }: {
   options: Options; settings: Settings; change: (patch: Patch) => void;
 }) {
-  const [teams, setTeams] = useState<Club[]>([]);
   const [badges, setBadges] = useState<Record<string, Badge | null>>({});
-  const [teamError, setTeamError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   const [live, setLive] = useState<{ matches: Match[]; error: string }>({ matches: [], error: "" });
   const [lead, setLead] = useState(settings.lead_minutes);
   const sliderTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const { league } = settings;
-  const following = settings.teams.length > 0;
   const newest = settings.teams[settings.teams.length - 1];
   const followedLeagues = [...new Set(settings.teams.map((t) => t.league))].sort().join(" ");
+  const sportOf = (league: string) => options.sports.find((s) => s.leagues.some((l) => l.id === league))?.id;
+  const several = new Set(settings.teams.map((t) => sportOf(t.league))).size > 1;
 
   useEffect(() => {
     const refresh = () => { getMatches().then(setLive).catch(() => {}); };
@@ -348,22 +533,12 @@ function SportsSection({ options, settings, change }: {
     return () => clearInterval(timer);
   }, []);
 
-  useEffect(() => {
-    let current = true;
-    setTeams([]);
-    setTeamError(false);
-    getTeams(league)
-      .then((t) => { if (current) setTeams(t); })
-      .catch(() => { if (current) setTeamError(true); });
-    return () => { current = false; };
-  }, [league, attempt]);
-
-  // Badges of the followed teams. Without one, the football is shown instead.
+  // Badges of the followed teams. Without one, the icon of the sport is shown instead.
   useEffect(() => {
     let current = true;
     followedLeagues.split(" ").filter(Boolean).forEach((id) => {
-      getTeams(id).then((clubs) => {
-        if (current) setBadges((known) => ({ ...known, ...Object.fromEntries(clubs.map((c) => [c.id, c.badge])) }));
+      loadClubs(id).then((teams) => {
+        if (current) setBadges((known) => ({ ...known, ...Object.fromEntries(teams.map((c) => [c.id, c.badge])) }));
       }).catch(() => {});
     });
     return () => { current = false; };
@@ -374,65 +549,23 @@ function SportsSection({ options, settings, change }: {
     clearTimeout(sliderTimer.current);
     sliderTimer.current = setTimeout(() => change({ lead_minutes }), 400);
   };
-  const follow = (id: string) => {
-    const team = teams.find((t) => t.id === id);
-    if (team) change({ teams: [...settings.teams.filter((t) => t.id !== id), { id, name: team.name, league }] });
-  };
 
   return (
     <PanelSection title="Sports">
       {live.error && <PanelSectionRow>{live.error}</PanelSectionRow>}
       {live.matches.map((m) => (
-        <PanelSectionRow key={m.id}><Field focusable label={m.text} description={when(m)}
+        <PanelSectionRow key={m.id}><Field focusable label={m.text}
+          description={several ? `${when(m)} · ${nameOf(options.sports, m.sport)}` : when(m)}
           icon={m.badges.length ? <Badges badges={m.badges} /> : undefined} /></PanelSectionRow>
       ))}
       {!live.matches.length && !live.error && (
-        <PanelSectionRow>
-          {following ? "No matches in the next 7 days." : "Choose a league, then a team to follow."}
-        </PanelSectionRow>
+        <PanelSectionRow>{newest ? "No matches in the next 7 days." : "Open a sport to follow a team."}</PanelSectionRow>
       )}
-      <Group name="Teams" icon={ICONS.sports} needed={!following}
-        summary={settings.teams.map((t) => t.name).join(", ") || "None followed yet"}>
-        <PanelSectionRow>
-          <DropdownItem label="League" rgOptions={toOptions(options.leagues)} selectedOption={league}
-            onChange={(o) => change({ league: o.data })} />
-        </PanelSectionRow>
-        <PanelSectionRow>
-          {teamError ? (
-            <ButtonItem layout="below" label="Teams could not load" onClick={() => setAttempt(attempt + 1)}>
-              Try again
-            </ButtonItem>
-          ) : (
-            <DropdownItem key={`${league} ${settings.teams.length}`} label="Follow a team" rgOptions={toOptions(teams)}
-              selectedOption={null} strDefaultLabel={teams.length ? "Choose a team" : "Loading..."}
-              disabled={!teams.length} onChange={(o) => follow(o.data)} />
-          )}
-        </PanelSectionRow>
-        {settings.teams.map((t) => (
-          <PanelSectionRow key={t.id}>
-            <ButtonItem layout="below" label={t.name}
-              icon={badges[t.id] ? <TeamBadge badge={badges[t.id]!} small /> : undefined}
-              onClick={() => change({ teams: settings.teams.filter((x) => x.id !== t.id) })}>
-              Unfollow
-            </ButtonItem>
-          </PanelSectionRow>
-        ))}
-        {following && (
-          <PanelSectionRow>
-            <ToggleField label="Include cups" description="Soccer: domestic cups and continental competitions"
-              checked={settings.cups} onChange={(cups) => change({ cups })} />
-          </PanelSectionRow>
-        )}
-      </Group>
-      {following && (
-        <Group name="Match alerts"
-          summary={`${ALERTS.filter(([key]) => settings.alerts[key]).length} of ${ALERTS.length} on`}>
-          {ALERTS.map(([key, label]) => (
-            <PanelSectionRow key={key}>
-              <ToggleField label={label} checked={settings.alerts[key]}
-                onChange={(on) => change({ alerts: { [key]: on } })} />
-            </PanelSectionRow>
-          ))}
+      {options.sports.map((sport) => (
+        <SportGroup key={sport.id} sport={sport} settings={settings} badges={badges} change={change} />
+      ))}
+      {newest && (
+        <Group id="reminder" name="Reminder and test" summary={`${lead} minutes before`}>
           <PanelSectionRow>
             <SliderField label="Remind me before (minutes)" value={lead}
               min={5} max={60} step={5} showValue onChange={changeLead} />
@@ -440,7 +573,7 @@ function SportsSection({ options, settings, change }: {
           <PanelSectionRow>
             <ButtonItem layout="below" onClick={() => showAlert({
               kind: "goal", title: `TEST: GOAL! ${newest.name}`, body: `${newest.name} 1-0 Test Team. This is only a test.`,
-              badges: badges[newest.id] ? [badges[newest.id]!] : [],
+              badges: badges[newest.id] ? [badges[newest.id]!] : [], sport: sportOf(newest.league),
             })}>Send a test goal</ButtonItem>
           </PanelSectionRow>
         </Group>
@@ -510,6 +643,7 @@ function Main() {
 export default definePlugin(() => {
   const listener = addEventListener<[Alert]>("live_alert", showAlert);
   const stopWatching = watch();
+  routerHook.addGlobalComponent("ToastCastBanner", Banner);
   return {
     name: "ToastCast",
     titleView: <div className={staticClasses.Title}>ToastCast</div>,
@@ -517,6 +651,8 @@ export default definePlugin(() => {
     icon: <FaBell />,
     onDismount() {
       stopWatching();
+      banners = [];
+      routerHook.removeGlobalComponent("ToastCastBanner");
       removeEventListener("live_alert", listener);
     },
   };

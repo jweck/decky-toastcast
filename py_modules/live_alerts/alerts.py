@@ -2,6 +2,14 @@
 
 GAP_SECONDS = 300  # after a longer gap (Deck asleep, offline) send one summary
 
+# What each sport can alert about, as shown in the menu.
+KINDS = {
+    "soccer": {"reminder": "Match starting soon", "kickoff": "Kick-off", "goal": "Goals", "yellow": "Yellow cards",
+               "red": "Red cards", "halftime": "Half time", "fulltime": "Final score"},
+    "hockey": {"reminder": "Game starting soon", "kickoff": "Face-off", "goal": "Goals",
+               "halftime": "End of period", "fulltime": "Final score"},
+}
+
 
 def score_line(match: dict) -> str:
     home, away = match["home"], match["away"]
