@@ -1,6 +1,6 @@
-# ToastCast: live notifications for Decky
+# ToastCast: official alerts and live scores for Decky
 
-Decky Loader plugin for Steam Deck and other SteamOS devices. It shows toasts in Gaming Mode for followed soccer teams and, optionally, news headlines and official German warnings.
+Decky Loader plugin for Steam Deck and other SteamOS devices. Its purpose: someone deep in a game with a headset on misses the national alarm pushed to their phone, so ToastCast shows it on the game screen. The same mechanism brings live scores of followed teams and, optionally, news headlines. National alarm systems are in scope for every country; Germany is the first one.
 
 ## Set up on a Mac
 
@@ -64,17 +64,10 @@ Version 0.1.0.
 
 ## Next
 
-1. Official warnings for the US, then the UK (sources below).
+1. Official warnings for the US, then the UK (sources in `CONTRIBUTING.md`).
 2. Test on a Steam Deck.
 3. More sports.
 
-### Warning sources, all tested, no key needed
-
-| Country | Source |
-|---|---|
-| Germany | `https://warnung.bund.de/api31/dashboard/{ARS}.json`, ARS is 12 digits at district level, for example Hamburg `020000000000` |
-| US | `https://api.weather.gov/alerts/active?area={STATE}` |
-| UK | `https://www.gov.uk/alerts/feed.atom`, also lists past alerts |
-| Europe, weather only | `https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-{country}`, needs credit and has redistribution rules |
+The tested warning sources for other countries are listed in `CONTRIBUTING.md`.
 
 No terms for reusing the German feed were found. Ask nina@bbk.bund.de before a store release. Warnings here are an extra and must never be presented as a replacement for phone or siren alerts.

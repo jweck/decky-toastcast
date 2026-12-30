@@ -5,12 +5,13 @@
   "api_version": 1,
   "publish": {
     "tags": [
+      "alerts",
       "sports",
       "soccer",
       "news",
       "notifications"
     ],
-    "description": "Live notifications: toast notifications for your favourite soccer teams and for world or regional news.",
+    "description": "See official warnings on your game screen, and follow your favourite soccer teams live. Warnings cover Germany so far. An extra, not a replacement for phone alerts.",
     "image": ""
   }
 }

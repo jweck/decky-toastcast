@@ -1,0 +1,68 @@
+# Contributing to ToastCast
+
+Thank you for helping. New countries, sports, bug reports, test results and ideas are all welcome. You do not need to write code to be useful.
+
+- **Found a bug or have an idea?** [Open an issue](https://github.com/jweck/decky-toastcast/issues). For a bug, add your device, SteamOS version and Decky version.
+- **Know an official warning feed?** Open an issue with the link, even if you do not want to build it.
+- **Want to write code?** Fork the repository, make the change on a branch and open a pull request. For something big, open an issue first, so nobody does the same work twice.
+
+## Set up
+
+You need Node 20 or newer, pnpm 9 and Python 3.10 or newer.
+
+```sh
+pnpm install
+pnpm test
+pnpm typecheck
+pnpm run package
+```
+
+The last command writes `out/toastcast.zip`, which you can install on your device as described in the [README](README.md#install). The tests need neither a Steam Deck nor a network connection.
+
+[CLAUDE.md](CLAUDE.md) has a map of the files and the technical rules.
+
+## Add a country
+
+Sources that already answered in a test, all without a key:
+
+| Country | Source |
+|---|---|
+| Germany | `https://warnung.bund.de/api31/dashboard/{ARS}.json`, ARS is 12 digits at district level, for example Hamburg `020000000000` |
+| US | `https://api.weather.gov/alerts/active?area={STATE}` |
+| UK | `https://www.gov.uk/alerts/feed.atom`, also lists past alerts |
+| Europe, weather only | `https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-{country}`, needs credit and has redistribution rules |
+
+Is your country missing? Look for an official feed that is public, free and needs no key. Many countries use the CAP format (Common Alerting Protocol). Check whether its terms allow reuse, and link them in your pull request.
+
+Germany is the working example, and so far the only country. The first new one will also need a country choice in the settings and the menu.
+
+1. **Source:** add a module like `py_modules/live_alerts/warnings_de.py` that fetches the feed and returns the active warnings. Keep the region list in its own file, like `germany.py`.
+2. **Polling:** `service.py` calls the German module directly today. Let it choose the module by country.
+3. **Settings:** add the defaults and validation in `settings.py`.
+4. **Menu:** extend the warnings section in `src/index.tsx`.
+5. **Tests:** add sample responses to `tests/`, including a failed and a malformed one.
+
+`Tracker` in `warnings_de.py` decides which warnings are new and which are over. Try to share it instead of copying it.
+
+### Rules for warnings
+
+People may act on what they read here, so these are not optional:
+
+- Use official sources only.
+- A failed or malformed response is never an all-clear. Keep the old warnings and show that the update failed.
+- When in doubt, alert. An unknown severity counts as severe.
+- Never present ToastCast as a replacement for phone or siren alerts.
+
+## Add a league or a sport
+
+- **Soccer league:** add its ESPN code to `LEAGUES` in `py_modules/live_alerts/espn.py`, and its cups to `CUPS`.
+- **Another sport:** scores, periods and events differ, so please open an issue first to agree on which moments deserve an alert.
+
+## Before you open a pull request
+
+- `pnpm test` and `pnpm typecheck` pass.
+- The plugin still works without root, an account or an API key.
+- New web addresses the plugin contacts are listed in the README.
+- You say what you tested, and on which device.
+
+By contributing, you agree that your work is published under the project's [BSD 3-Clause license](LICENSE).
