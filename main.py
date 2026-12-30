@@ -4,7 +4,8 @@ import time
 
 import decky
 
-from live_alerts import alerts, espn, germany, news, settings, warnings_de
+from live_alerts import alerts, espn, locate, news, settings, warnings
+from live_alerts.countries import COUNTRIES
 from live_alerts.service import Service
 
 
@@ -29,8 +30,10 @@ class Plugin:
         def options(values):
             return [{"id": key, "name": name} for key, name in values.items()]
         return {"leagues": options(espn.LEAGUES), "regions": options(news.REGIONS),
-                "states": options(germany.STATES), "districts": options(germany.DISTRICTS),
-                "levels": options(warnings_de.LEVELS), "languages": options(warnings_de.LANGUAGES)}
+                "levels": options(warnings.LEVELS),
+                "countries": [{"id": key, "name": c.NAME, "district_label": c.DISTRICT_LABEL,
+                               "states": options(c.STATES), "districts": options(c.DISTRICTS),
+                               "languages": options(c.LANGUAGES)} for key, c in COUNTRIES.items()]}
 
     async def get_settings(self) -> dict:
         return self.settings
@@ -41,6 +44,15 @@ class Plugin:
         self.settings = updated
         self.service.configure(updated)
         return updated
+
+    async def detect_region(self, steam_country: str, time_zone: str) -> dict:
+        """Presets country and state. Never changes a country that is already set."""
+        if not self.settings["warnings"]["country"]:
+            country, state = await asyncio.to_thread(
+                locate.locate, str(steam_country or ""), str(time_zone or ""), decky.logger.warning)
+            if country and not self.settings["warnings"]["country"]:
+                return await self.update_settings({"warnings": {"country": country, "state": state}})
+        return self.settings
 
     async def get_teams(self, league: str) -> list:
         if league not in espn.LEAGUES:
@@ -62,6 +74,6 @@ class Plugin:
         service, now = self.service, time.time()
         language = self.settings["warnings"]["language"]
         return {"checked": service.warnings_ok_at, "failed": service.warnings_failed,
-                "warnings": [{"id": w["id"], "title": warnings_de.title(w, language),
-                              "detail": " ".join(filter(None, (w["severity"], warnings_de.until(w, now))))}
+                "warnings": [{"id": w["id"], "title": warnings.title(w, language),
+                              "detail": " ".join(filter(None, (w["severity"], warnings.until(w, now))))}
                              for w in service.warnings if w["expires"] is None or w["expires"] > now]}

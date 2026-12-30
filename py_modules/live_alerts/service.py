@@ -3,7 +3,8 @@ timers stop while the Deck is suspended."""
 import asyncio
 import time
 
-from . import alerts, espn, news, warnings_de
+from . import alerts, espn, news, warnings
+from .countries import COUNTRIES
 
 SCHEDULE_SECONDS = 30 * 60
 LIVE_SECONDS = 30
@@ -40,8 +41,8 @@ class Service:
             self.warnings_failed = False
             # A new language alone must not repeat alerts already shown.
             if old is None or any(old["warnings"][k] != settings["warnings"][k]
-                                  for k in ("enabled", "district", "level")):
-                self.tracker = warnings_de.Tracker()
+                                  for k in ("enabled", "country", "district", "level")):
+                self.tracker = warnings.Tracker()
 
     def _followed(self, match: dict) -> bool:
         ids = {t["id"] for t in self.settings["teams"]}
@@ -130,8 +131,9 @@ class Service:
     async def _poll_warnings(self, now: float) -> None:
         config = self.settings["warnings"]
         self.warnings_due = now + WARNING_SECONDS
+        source, district, language = COUNTRIES[config["country"]], config["district"], config["language"]
         try:
-            active = await asyncio.to_thread(warnings_de.fetch, config["district"], now)
+            active = await asyncio.to_thread(source.fetch, district, now)
         except Exception as error:
             self.log(f"warning update failed: {error!r}")
             if self.settings["warnings"] == config:
@@ -142,16 +144,16 @@ class Service:
         self.warnings, self.warnings_ok_at, self.warnings_failed = active, now, False
         new, over = self.tracker.update(active, config["level"])
         for warning in new:
-            await self.emit(warnings_de.started(warning, config["district"], config["language"], now))
+            await self.emit(warnings.started(warning, source.place(district), source.LINK, language, now))
         for warning in over:
-            await self.emit(warnings_de.ended(warning, config["district"], config["language"]))
+            await self.emit(warnings.ended(warning, source.place(district), source.LINK, language))
 
     async def tick(self) -> None:
         if self.paused:
             return
         now = self.clock()
-        warnings = self.settings["warnings"]
-        if warnings["enabled"] and warnings["district"] and now >= self.warnings_due:
+        config = self.settings["warnings"]
+        if config["enabled"] and config["district"] and now >= self.warnings_due:
             await self._poll_warnings(now)
         if self.settings["teams"]:
             if now >= self.schedule_due:

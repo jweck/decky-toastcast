@@ -10,14 +10,16 @@ interface Option { id: string; name: string }
 interface Team extends Option { league: string }
 interface Settings {
   teams: Team[];
+  league: string;
   cups: boolean;
   lead_minutes: number;
   alerts: Record<string, boolean>;
   news: { enabled: boolean; region: string; interval: number };
-  warnings: { enabled: boolean; district: string; level: string; language: string };
+  warnings: { enabled: boolean; country: string; state: string; district: string; level: string; language: string };
 }
+interface Country extends Option { district_label: string; states: Option[]; districts: Option[]; languages: Option[] }
 interface Options {
-  leagues: Option[]; regions: Option[]; states: Option[]; districts: Option[]; levels: Option[]; languages: Option[];
+  leagues: Option[]; regions: Option[]; levels: Option[]; countries: Country[];
 }
 interface Warnings {
   checked: number | null; failed: boolean; warnings: { id: string; title: string; detail: string }[];
@@ -33,6 +35,7 @@ interface Alert { kind: string; title: string; body: string; link?: string }
 const getOptions = callable<[], Options>("get_options");
 const getSettings = callable<[], Settings>("get_settings");
 const updateSettings = callable<[Patch], Settings>("update_settings");
+const detectRegion = callable<[string, string], Settings>("detect_region");
 const getTeams = callable<[string], Option[]>("get_teams");
 const getMatches = callable<[], { matches: Match[]; error: string }>("get_matches");
 
@@ -100,12 +103,27 @@ function showAlert(alert: Alert) {
   });
 }
 
-function WarningsSection({ options, settings, change }: {
-  options: Options; settings: Settings["warnings"]; change: (patch: Patch) => void;
+// Steam knows the country of the internet connection. The backend finds the state.
+async function askForRegion() {
+  const country = await (window as any).SteamClient?.User?.GetIPCountry?.().catch(() => "");
+  return detectRegion(typeof country === "string" ? country : "", Intl.DateTimeFormat().resolvedOptions().timeZone ?? "");
+}
+let askedForRegion = false; // once per start, so a failed lookup does not repeat
+
+function WarningsSection({ options, settings, change, reload }: {
+  options: Options; settings: Settings["warnings"]; change: (patch: Patch) => void; reload: (s: Settings) => void;
 }) {
-  const [state, setState] = useState(settings.district.slice(0, 2) || "11");
+  const country = options.countries.find((c) => c.id === settings.country);
   const [status, setStatus] = useState<Warnings>();
+  const [locating, setLocating] = useState(false);
   const active = settings.enabled && !!settings.district;
+
+  useEffect(() => {
+    if (!settings.enabled || settings.country || askedForRegion) return;
+    askedForRegion = true;
+    setLocating(true);
+    askForRegion().then(reload).catch(() => {}).finally(() => setLocating(false));
+  }, [settings.enabled, settings.country]);
 
   useEffect(() => {
     setStatus(undefined);
@@ -117,20 +135,28 @@ function WarningsSection({ options, settings, change }: {
     refresh();
     const timer = setInterval(refresh, 5000);
     return () => { current = false; clearInterval(timer); };
-  }, [active, settings.district, settings.language]);
+  }, [active, settings.country, settings.district, settings.language]);
 
   const set = (warnings: Patch["warnings"]) => change({ warnings });
   const checked = status?.checked
     ? `Last checked ${new Date(status.checked * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
+  const district = country?.district_label.toLowerCase();
 
   return (
-    <PanelSection title="Official warnings (Germany)">
+    <PanelSection title="Official warnings">
       <PanelSectionRow>
         <ToggleField label="Warning alerts" checked={settings.enabled} onChange={(enabled) => set({ enabled })}
           description="An extra only. Do not rely on it: nothing arrives while the device is asleep or offline." />
       </PanelSectionRow>
       {settings.enabled && (
         <>
+          {!active && (
+            <PanelSectionRow>
+              <Field focusable label="Not active yet" description={locating ? "Looking up your region..."
+                : !country ? "Choose your country. More countries will follow."
+                  : !settings.state ? "Choose your state." : `Choose your ${district}.`} />
+            </PanelSectionRow>
+          )}
           {active && status?.failed && (
             <PanelSectionRow>
               <Field focusable label="Warnings could not be updated" description={checked || "No check has worked yet"} />
@@ -143,23 +169,153 @@ function WarningsSection({ options, settings, change }: {
             <PanelSectionRow><Field focusable label="No warnings listed" description={checked} /></PanelSectionRow>
           )}
           <PanelSectionRow>
-            <DropdownItem label="State" rgOptions={toOptions(options.states)} selectedOption={state}
-              onChange={(o) => setState(o.data)} />
+            <DropdownItem label="Country" strDefaultLabel="Choose a country" rgOptions={toOptions(options.countries)}
+              selectedOption={country?.id ?? null} onChange={(o) => set({ country: o.data })} />
           </PanelSectionRow>
-          <PanelSectionRow>
-            <DropdownItem label="District" strDefaultLabel="Choose a district"
-              rgOptions={toOptions(options.districts.filter((d) => d.id.startsWith(state)))}
-              selectedOption={settings.district.startsWith(state) ? settings.district : null}
-              onChange={(o) => set({ district: o.data })} />
-          </PanelSectionRow>
+          {country && (
+            <PanelSectionRow>
+              <DropdownItem label="State" strDefaultLabel="Choose a state" rgOptions={toOptions(country.states)}
+                selectedOption={settings.state || null} onChange={(o) => set({ state: o.data })} />
+            </PanelSectionRow>
+          )}
+          {country && settings.state && (
+            <PanelSectionRow>
+              <DropdownItem label={country.district_label} strDefaultLabel={`Choose a ${district}`}
+                rgOptions={toOptions(country.districts.filter((d) => d.id.startsWith(settings.state)))}
+                selectedOption={settings.district || null} onChange={(o) => set({ district: o.data })} />
+            </PanelSectionRow>
+          )}
           <PanelSectionRow>
             <DropdownItem label="Alert me for" rgOptions={toOptions(options.levels)} selectedOption={settings.level}
               onChange={(o) => set({ level: o.data })} />
           </PanelSectionRow>
+          {country && country.languages.length > 1 && (
+            <PanelSectionRow>
+              <DropdownItem label="Language" description="The original text is used when there is no translation"
+                rgOptions={toOptions(country.languages)} selectedOption={settings.language}
+                onChange={(o) => set({ language: o.data })} />
+            </PanelSectionRow>
+          )}
+        </>
+      )}
+    </PanelSection>
+  );
+}
+
+function NewsSection({ options, settings, change }: {
+  options: Options; settings: Settings["news"]; change: (patch: Patch) => void;
+}) {
+  return (
+    <PanelSection title="News">
+      <PanelSectionRow>
+        <ToggleField label="News alerts" description="New BBC News headlines"
+          checked={settings.enabled} onChange={(enabled) => change({ news: { enabled } })} />
+      </PanelSectionRow>
+      {settings.enabled && (
+        <>
           <PanelSectionRow>
-            <DropdownItem label="Language" description="German is used when there is no translation"
-              rgOptions={toOptions(options.languages)} selectedOption={settings.language}
-              onChange={(o) => set({ language: o.data })} />
+            <DropdownItem label="Region" rgOptions={toOptions(options.regions)}
+              selectedOption={settings.region} onChange={(o) => change({ news: { region: o.data } })} />
+          </PanelSectionRow>
+          <PanelSectionRow>
+            <DropdownItem label="Check every"
+              rgOptions={[5, 15, 30, 60].map((n) => ({ data: n, label: `${n} minutes` }))}
+              selectedOption={settings.interval} onChange={(o) => change({ news: { interval: o.data } })} />
+          </PanelSectionRow>
+        </>
+      )}
+    </PanelSection>
+  );
+}
+
+function SportsSection({ options, settings, change }: {
+  options: Options; settings: Settings; change: (patch: Patch) => void;
+}) {
+  const [teams, setTeams] = useState<Option[]>([]);
+  const [teamError, setTeamError] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [live, setLive] = useState<{ matches: Match[]; error: string }>({ matches: [], error: "" });
+  const [lead, setLead] = useState(settings.lead_minutes);
+  const sliderTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const { league } = settings;
+  const following = settings.teams.length > 0;
+
+  useEffect(() => {
+    const refresh = () => { getMatches().then(setLive).catch(() => {}); };
+    refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let current = true;
+    setTeams([]);
+    setTeamError(false);
+    getTeams(league)
+      .then((t) => { if (current) setTeams(t); })
+      .catch(() => { if (current) setTeamError(true); });
+    return () => { current = false; };
+  }, [league, attempt]);
+
+  const changeLead = (lead_minutes: number) => {
+    setLead(lead_minutes);
+    clearTimeout(sliderTimer.current);
+    sliderTimer.current = setTimeout(() => change({ lead_minutes }), 400);
+  };
+  const follow = (id: string) => {
+    const team = teams.find((t) => t.id === id);
+    if (team) change({ teams: [...settings.teams.filter((t) => t.id !== id), { ...team, league }] });
+  };
+
+  return (
+    <PanelSection title="Sports">
+      {live.error && <PanelSectionRow>{live.error}</PanelSectionRow>}
+      {live.matches.map((m) => (
+        <PanelSectionRow key={m.id}><Field focusable label={m.text} description={when(m)} /></PanelSectionRow>
+      ))}
+      {!live.matches.length && !live.error && (
+        <PanelSectionRow>
+          {following ? "No matches in the next 7 days." : "Choose a league, then a team to follow."}
+        </PanelSectionRow>
+      )}
+      <PanelSectionRow>
+        <DropdownItem label="League" rgOptions={toOptions(options.leagues)} selectedOption={league}
+          onChange={(o) => change({ league: o.data })} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        {teamError ? (
+          <ButtonItem layout="below" label="Teams could not load" onClick={() => setAttempt(attempt + 1)}>
+            Try again
+          </ButtonItem>
+        ) : (
+          <DropdownItem key={`${league} ${settings.teams.length}`} label="Follow a team" rgOptions={toOptions(teams)}
+            selectedOption={null} strDefaultLabel={teams.length ? "Choose a team" : "Loading..."}
+            disabled={!teams.length} onChange={(o) => follow(o.data)} />
+        )}
+      </PanelSectionRow>
+      {settings.teams.map((t) => (
+        <PanelSectionRow key={t.id}>
+          <ButtonItem layout="below" label={t.name}
+            onClick={() => change({ teams: settings.teams.filter((x) => x.id !== t.id) })}>
+            Unfollow
+          </ButtonItem>
+        </PanelSectionRow>
+      ))}
+      {following && (
+        <>
+          <PanelSectionRow>
+            <ToggleField label="Include cups" description="Domestic cups and continental competitions"
+              checked={settings.cups} onChange={(cups) => change({ cups })} />
+          </PanelSectionRow>
+          {ALERTS.map(([key, label]) => (
+            <PanelSectionRow key={key}>
+              <ToggleField label={label} checked={settings.alerts[key]}
+                onChange={(on) => change({ alerts: { [key]: on } })} />
+            </PanelSectionRow>
+          ))}
+          <PanelSectionRow>
+            <SliderField label="Remind me before (minutes)" value={lead}
+              min={5} max={60} step={5} showValue onChange={changeLead} />
           </PanelSectionRow>
         </>
       )}
@@ -187,36 +343,18 @@ function Content() {
   );
 }
 
+// Decky can take the menu apart at any time, even while a dropdown is open. So every choice
+// goes to the saved settings at once and none lives only in this component.
 function Main() {
   const [options, setOptions] = useState<Options>();
   const [settings, setSettings] = useState<Settings>();
-  const [league, setLeague] = useState("eng.1");
-  const [teams, setTeams] = useState<Option[]>([]);
-  const [teamError, setTeamError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  const [live, setLive] = useState<{ matches: Match[]; error: string }>({ matches: [], error: "" });
   const [error, setError] = useState("");
-  const sliderTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
     Promise.all([getOptions(), getSettings()])
       .then(([o, s]) => { setOptions(o); setSettings(s); })
       .catch(() => setError("ToastCast could not load. Try restarting Decky."));
-    const refresh = () => { getMatches().then(setLive).catch(() => {}); };
-    refresh();
-    const timer = setInterval(refresh, 5000);
-    return () => clearInterval(timer);
   }, []);
-
-  useEffect(() => {
-    let current = true;
-    setTeams([]);
-    setTeamError(false);
-    getTeams(league)
-      .then((t) => { if (current) setTeams(t); })
-      .catch(() => { if (current) setTeamError(true); });
-    return () => { current = false; };
-  }, [league, attempt]);
 
   if (error && !settings) return <PanelSection><PanelSectionRow>{error}</PanelSectionRow></PanelSection>;
   if (!options || !settings) return <PanelSection><PanelSectionRow>Loading...</PanelSectionRow></PanelSection>;
@@ -226,99 +364,19 @@ function Main() {
       .then((s) => { setSettings(s); setError(""); })
       .catch(() => setError("That change could not be saved."));
   };
-  const changeLead = (lead_minutes: number) => {
-    setSettings({ ...settings, lead_minutes });
-    clearTimeout(sliderTimer.current);
-    sliderTimer.current = setTimeout(() => change({ lead_minutes }), 400);
-  };
-  const follow = (id: string) => {
-    const team = teams.find((t) => t.id === id);
-    if (team) change({ teams: [...settings.teams.filter((t) => t.id !== id), { ...team, league }] });
-  };
 
   return (
     <>
-      <PanelSection title="Matches">
-        {(error || live.error) && <PanelSectionRow>{error || live.error}</PanelSectionRow>}
-        {live.matches.map((m) => (
-          <PanelSectionRow key={m.id}><Field focusable label={m.text} description={when(m)} /></PanelSectionRow>
-        ))}
-        {!live.matches.length && !live.error && (
-          <PanelSectionRow>
-            {settings.teams.length ? "No matches in the next 7 days." : "Follow a team to get started."}
-          </PanelSectionRow>
-        )}
-      </PanelSection>
-
-      <PanelSection title="My teams">
-        {settings.teams.map((t) => (
-          <PanelSectionRow key={t.id}>
-            <ButtonItem layout="below" label={t.name}
-              onClick={() => change({ teams: settings.teams.filter((x) => x.id !== t.id) })}>
-              Unfollow
-            </ButtonItem>
-          </PanelSectionRow>
-        ))}
-        <PanelSectionRow>
-          <DropdownItem label="League" rgOptions={toOptions(options.leagues)} selectedOption={league}
-            onChange={(o) => setLeague(o.data)} />
-        </PanelSectionRow>
-        <PanelSectionRow>
-          {teamError ? (
-            <ButtonItem layout="below" label="Teams could not load" onClick={() => setAttempt(attempt + 1)}>
-              Try again
-            </ButtonItem>
-          ) : (
-            <DropdownItem label="Follow a team" rgOptions={toOptions(teams)} selectedOption={null}
-              strDefaultLabel={teams.length ? "Choose a team" : "Loading..."} disabled={!teams.length}
-              onChange={(o) => follow(o.data)} />
-          )}
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ToggleField label="Include cups" description="Domestic cups and continental competitions"
-            checked={settings.cups} onChange={(cups) => change({ cups })} />
-        </PanelSectionRow>
-      </PanelSection>
-
-      <PanelSection title="Match alerts">
-        {ALERTS.map(([key, label]) => (
-          <PanelSectionRow key={key}>
-            <ToggleField label={label} checked={settings.alerts[key]}
-              onChange={(on) => change({ alerts: { [key]: on } })} />
-          </PanelSectionRow>
-        ))}
-        <PanelSectionRow>
-          <SliderField label="Remind me before (minutes)" value={settings.lead_minutes}
-            min={5} max={60} step={5} showValue onChange={changeLead} />
-        </PanelSectionRow>
+      {error && <PanelSection><PanelSectionRow>{error}</PanelSectionRow></PanelSection>}
+      <WarningsSection options={options} settings={settings.warnings} change={change} reload={setSettings} />
+      <NewsSection options={options} settings={settings.news} change={change} />
+      <SportsSection options={options} settings={settings} change={change} />
+      <PanelSection title="Test">
         <PanelSectionRow>
           <ButtonItem layout="below" onClick={() => showAlert({
             kind: "goal", title: "⚽ GOAL! Test United", body: "Test United 1-0 Sample City · 23' A. Player",
           })}>Send a test alert</ButtonItem>
         </PanelSectionRow>
-      </PanelSection>
-
-      <WarningsSection options={options} settings={settings.warnings} change={change} />
-
-      <PanelSection title="News">
-        <PanelSectionRow>
-          <ToggleField label="News alerts" description="New BBC News headlines"
-            checked={settings.news.enabled} onChange={(enabled) => change({ news: { enabled } })} />
-        </PanelSectionRow>
-        {settings.news.enabled && (
-          <>
-            <PanelSectionRow>
-              <DropdownItem label="Region" rgOptions={toOptions(options.regions)}
-                selectedOption={settings.news.region} onChange={(o) => change({ news: { region: o.data } })} />
-            </PanelSectionRow>
-            <PanelSectionRow>
-              <DropdownItem label="Check every"
-                rgOptions={[5, 15, 30, 60].map((n) => ({ data: n, label: `${n} minutes` }))}
-                selectedOption={settings.news.interval}
-                onChange={(o) => change({ news: { interval: o.data } })} />
-            </PanelSectionRow>
-          </>
-        )}
       </PanelSection>
     </>
   );

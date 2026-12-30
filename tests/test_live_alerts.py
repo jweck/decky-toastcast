@@ -5,11 +5,12 @@ import pathlib
 import sys
 import tempfile
 import unittest
+import zlib
 from unittest import mock
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "py_modules"))
-from live_alerts import alerts, espn, germany, news, settings, warnings_de  # noqa: E402
+from live_alerts import alerts, countries, espn, germany, http, locate, news, settings, usa, warnings, warnings_de, warnings_us  # noqa: E402
 from live_alerts.service import Service  # noqa: E402
 
 START = 1_798_300_800.0  # 2026-12-26T16:00:00Z
@@ -213,7 +214,7 @@ def warning(id_="a", severity="Severe", title="STURM", provider="DWD", kind="Ale
 
 class Warnings(unittest.TestCase):
     def run_polls(self, *polls, level="Severe"):
-        tracker, out = warnings_de.Tracker(), []
+        tracker, out = warnings.Tracker(), []
         for poll in polls:
             new, over = tracker.update(warnings_de.parse(poll, START), level)
             out.append(([w["id"] for w in new], [w["id"] for w in over]))
@@ -282,6 +283,146 @@ class Warnings(unittest.TestCase):
             reply[0] = [warning()]
             asyncio.run(service.tick())
             self.assertEqual(len(sent), 1)
+
+
+def us_alert(id_="a", action="NEW", number="0001", event="Tornado Warning", severity="Extreme", same=("048201",),
+             ends="2026-12-26T18:00:00Z", vtec=True, **extra):
+    codes = {"VTEC": [f"/O.{action}.KHGX.TO.W.{number}.261226T1600Z-261226T1800Z/"]} if vtec else {}
+    return {"properties": {"id": id_, "status": "Actual", "messageType": "Alert", "event": event,
+                           "severity": severity, "geocode": {"SAME": list(same)}, "parameters": codes,
+                           "references": [], "ends": ends, "expires": "2026-12-26T17:00:00Z", **extra}}
+
+
+class UnitedStates(unittest.TestCase):
+    def parse(self, *found, now=START):
+        return warnings_us.parse({"features": list(found)}, "48201", now)
+
+    def test_counties(self):
+        self.assertEqual((len(usa.STATES), len(usa.COUNTIES)), (56, 3233))
+        self.assertEqual({c[:2] for c in usa.COUNTIES}, set(usa.STATES))
+        self.assertEqual(warnings_us.place("48201"), "Harris County, TX")
+
+    def test_only_own_county(self):
+        self.assertEqual(self.parse(us_alert(same=["048203"])), [])
+        for codes in (["048203", "048201"], ["048000"], []):
+            self.assertEqual(len(self.parse(us_alert(same=codes))), 1)
+
+    def test_tests_cancelled_upgraded_and_expired_are_left_out(self):
+        self.assertEqual(self.parse(us_alert(status="Test"), us_alert(messageType="Cancel"), us_alert(action="CAN"),
+                                    us_alert(action="EXP"), us_alert(action="UPG"),
+                                    us_alert(ends="2026-12-26T15:00:00Z")), [])
+
+    def test_end(self):
+        self.assertIsNone(self.parse(us_alert(ends=None))[0]["expires"])  # until further notice
+        self.assertEqual(self.parse(us_alert(ends=None, vtec=False))[0]["expires"], START + 3600)
+        self.assertEqual(self.parse(us_alert(ends=None, vtec=False), now=START + 3600), [])
+
+    def test_malformed_response_raises(self):
+        for bad in ({}, [], {"features": [{}]}):
+            with self.assertRaises((KeyError, TypeError)):
+                warnings_us.parse(bad, "48201", START)
+
+    def test_update_is_silent_but_a_second_tornado_is_not(self):
+        tracker, new = warnings.Tracker(), []
+        for poll in (us_alert("a"), us_alert("b", "CON"), us_alert("c", number="0002")):
+            new.append([w["id"] for w in tracker.update(self.parse(poll), "Severe")[0]])
+        self.assertEqual(new, [["a"], [], ["c"]])
+
+    def test_update_without_event_code_follows_references(self):
+        first = [{"identifier": "a", "sent": "2026-12-26T15:00:00Z"}, {"identifier": "b", "sent": "2026-12-26T15:30:00Z"}]
+        self.assertEqual([self.parse(us_alert(i, vtec=False, references=r))[0]["series"] for i, r in (("a", []), ("c", first))],
+                         ["a", "a"])
+
+    def test_changing_country_clears_the_region(self):
+        german = settings.merge(settings.DEFAULTS, {"warnings": {"district": "08111", "language": "tr"}})
+        american = settings.merge(german, {"warnings": {"country": "us"}})
+        self.assertIn("08111", usa.COUNTIES)  # the same code in both countries
+        self.assertEqual((american["warnings"]["district"], american["warnings"]["language"]), ("", "en"))
+        saved = settings.merge(american, {"warnings": {"district": "48201"}})
+        self.assertEqual(settings.merge(settings.DEFAULTS, saved), saved)
+        old = {"enabled": True, "district": "02000", "level": "Severe", "language": "de"}  # saved by 0.1.0
+        self.assertEqual(settings.merge(settings.DEFAULTS, {"warnings": old})["warnings"],
+                         {**old, "country": "de", "state": "02"})
+
+    def test_state_clears_or_fills_the_district(self):
+        def after(*patches):
+            result = settings.DEFAULTS
+            for patch in patches:
+                result = settings.merge(result, {"warnings": patch})
+            return result["warnings"]["state"], result["warnings"]["district"]
+
+        self.assertEqual(after({"state": "09"}), ("", ""))  # no country yet
+        self.assertEqual(after({"country": "de"}, {"state": "09"}), ("09", ""))
+        self.assertEqual(after({"country": "de"}, {"district": "09162"}, {"state": "09"}), ("09", "09162"))
+        self.assertEqual(after({"country": "de"}, {"district": "09162"}, {"state": "08"}), ("08", ""))
+        self.assertEqual(after({"country": "de"}, {"state": "02"}), ("02", "02000"))  # only one district
+
+    def test_service_alert(self):
+        config, sent = settings.merge(settings.DEFAULTS, {"warnings": {"enabled": True, "country": "us", "district": "48201"}}), []
+
+        async def emit(alert):
+            sent.append(alert)
+
+        with mock.patch.object(warnings_us.http, "get", lambda url: json.dumps({"features": [us_alert()]}).encode()
+                               if url.endswith("?zone=TXC201") else b""):
+            asyncio.run(Service(config, emit, lambda _: None, clock=lambda: START).tick())
+        self.assertEqual(sent[0]["title"], "🚨 Extreme warning: Harris County, TX")
+        self.assertTrue(sent[0]["body"].startswith("Tornado Warning · until "))
+
+    def test_every_country_offers_the_same(self):
+        for source in countries.COUNTRIES.values():
+            for name in ("NAME", "DISTRICT_LABEL", "LINK", "LANGUAGES", "STATES", "DISTRICTS", "place", "fetch"):
+                self.assertTrue(hasattr(source, name), name)
+            self.assertIn("en", source.LANGUAGES)
+
+
+class Locating(unittest.TestCase):
+    def locate(self, steam, answer, zone="Europe/Paris"):
+        def get(_url):
+            self.asked = True
+            if isinstance(answer, Exception):
+                raise answer
+            return json.dumps(answer).encode()
+
+        self.asked = False
+        with mock.patch.object(locate.http, "get", get):
+            return locate.locate(steam, zone, lambda _: None)
+
+    def test_states(self):
+        self.assertEqual(sorted(locate._GERMAN.values()), sorted(germany.STATES))
+        for name, state in {"Saxony": "14", "Saxony-Anhalt": "15", "Lower Saxony": "03", "State of Berlin": "11",
+                            "Free and Hanseatic City of Hamburg": "02", "Baden-Wurttemberg": "08"}.items():
+            self.assertEqual(self.locate("DE", {"country_code": "DE", "region": name}), ("de", state))
+        self.assertEqual(self.locate("US", {"country_code": "US", "region": "Texas"}), ("us", "48"))
+        self.assertEqual(self.locate("", {"country_code": "PR", "region": None}), ("us", "72"))
+
+    def test_unsupported_country_is_not_looked_up(self):
+        self.assertEqual(self.locate("ES", {"country_code": "DE", "region": "Bavaria"}), ("", ""))
+        self.assertFalse(self.asked)
+        self.assertEqual(self.locate("", {"country_code": "ES", "region": "Balearic Islands"}, "Europe/Berlin"), ("", ""))
+
+    def test_failed_lookup_falls_back_to_steam_then_time_zone(self):
+        for steam, zone, country in (("DE", "", "de"), ("", "Europe/Berlin", "de"), ("", "America/Chicago", "us"),
+                                     ("", "America/Indiana/Knox", "us"), ("", "America/Toronto", ""), ("", "", "")):
+            self.assertEqual(self.locate(steam, OSError("offline"), zone), (country, ""))
+
+
+class Http(unittest.TestCase):
+    def test_gzip(self):
+        packer = zlib.compressobj(wbits=31)
+        packed = packer.compress(b"x" * 5000) + packer.flush()
+
+        def answer(body):
+            response = mock.MagicMock()
+            response.__enter__.return_value = mock.Mock(read=lambda _: body, headers={"Content-Encoding": "gzip"})
+            return mock.patch.object(http.urllib.request, "urlopen", lambda *_, **__: response)
+
+        with answer(packed):
+            self.assertEqual(http.get("https://x.test"), b"x" * 5000)
+            with mock.patch.object(http, "MAX_BYTES", 100), self.assertRaises(ValueError):
+                http.get("https://x.test")
+        with answer(packed[:-9]), self.assertRaises(ValueError):
+            http.get("https://x.test")
 
 
 if __name__ == "__main__":

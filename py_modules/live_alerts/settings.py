@@ -2,24 +2,45 @@ import copy
 import json
 import os
 
+from .countries import COUNTRIES
 from .espn import LEAGUES
-from .germany import DISTRICTS
 from .news import REGIONS
-from .warnings_de import LANGUAGES, LEVELS
+from .warnings import LEVELS
 
 DEFAULTS = {
     "teams": [],  # {"id", "name", "league"}
+    "league": "eng.1",  # the one last looked at in the menu
     "cups": True,
     "lead_minutes": 15,
     "alerts": {"reminder": True, "kickoff": True, "goal": True, "yellow": True,
                "red": True, "halftime": False, "fulltime": True},
     "news": {"enabled": False, "region": "world", "interval": 15},
-    "warnings": {"enabled": False, "district": "", "level": "Severe", "language": "en"},
+    "warnings": {"enabled": False, "country": "", "state": "", "district": "",
+                 "level": "Severe", "language": "en"},
 }
 
 
 def _bounded(value, low, high):
     return type(value) is int and low <= value <= high
+
+
+def _merge_region(result: dict, patch: dict) -> None:
+    """Country, state and district depend on each other, so a change clears what no longer fits."""
+    country, state, district = (patch.get(k) if isinstance(patch.get(k), str) else "" for k in ("country", "state", "district"))
+    if not country and not result["country"] and district in COUNTRIES["de"].DISTRICTS:
+        country = "de"  # saved by 0.1.0, which knew only Germany
+    if country in COUNTRIES and country != result["country"]:
+        # Codes of two countries can look the same, so none is carried over.
+        result.update(country=country, state="", district="", language="en")
+    if not result["country"]:
+        return
+    source = COUNTRIES[result["country"]]
+    if state in source.STATES and state != result["state"]:
+        inside = [d for d in source.DISTRICTS if d.startswith(state)]
+        # Berlin, Hamburg or Washington DC: nothing left to choose.
+        result.update(state=state, district=inside[0] if len(inside) == 1 else "")
+    if district in source.DISTRICTS:
+        result.update(state=district[:2], district=district)
 
 
 def merge(current: dict, patch: dict) -> dict:
@@ -32,6 +53,8 @@ def merge(current: dict, patch: dict) -> dict:
                 team = {"id": str(t["id"]), "name": str(t.get("name", "")), "league": t["league"]}
                 teams[team["id"]] = team
         result["teams"] = list(teams.values())
+    if isinstance(patch.get("league"), str) and patch["league"] in LEAGUES:
+        result["league"] = patch["league"]
     if isinstance(patch.get("cups"), bool):
         result["cups"] = patch["cups"]
     if _bounded(patch.get("lead_minutes"), 5, 60):
@@ -51,7 +74,9 @@ def merge(current: dict, patch: dict) -> dict:
         warnings = patch["warnings"]
         if isinstance(warnings.get("enabled"), bool):
             result["warnings"]["enabled"] = warnings["enabled"]
-        for key, allowed in (("district", DISTRICTS), ("level", LEVELS), ("language", LANGUAGES)):
+        _merge_region(result["warnings"], warnings)
+        source = COUNTRIES.get(result["warnings"]["country"])
+        for key, allowed in (("level", LEVELS), ("language", source.LANGUAGES if source else ())):
             if isinstance(warnings.get(key), str) and warnings[key] in allowed:
                 result["warnings"][key] = warnings[key]
     return result

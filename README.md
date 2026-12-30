@@ -12,21 +12,22 @@ The same mechanism works for happier news too: how your team is doing in your fa
 
 > **ToastCast is an extra, not a safety system.** It cannot reach you while the device is asleep or offline, and an alert can be late or missing. Always keep the alerts on your phone switched on.
 
-**Status:** 0.1.0, an early version that has not been tested on a real Steam Deck yet. Testers are very welcome.
+**Status:** 0.2.0, an early version with little testing on real devices so far. Testers are very welcome.
 
 ## What it does
 
 **Official warnings** (off by default)
 
-- Civil protection, weather, flood and police warnings for your district
-- You choose the minimum severity and one of 8 languages
+- Warnings for your district or county, with the minimum severity you choose
+- Country and state are preset for you, and you can change them
+- German warnings in 8 languages
 - Tells you when a warning is no longer listed
 
 | Country | Status |
 |---|---|
-| Germany | Included, with the warnings behind the NINA app |
-| United States | Planned next |
-| United Kingdom | Planned |
+| Germany | Included: civil protection, weather, floods and police, from the service behind the NINA app |
+| United States | Included: weather, floods and other warnings from the National Weather Service |
+| United Kingdom | Planned next |
 | Your country | [Help add it](CONTRIBUTING.md#add-a-country) |
 
 **Your teams**
@@ -79,11 +80,14 @@ pnpm run package
 - Followed matches are checked every 30 seconds when live. Alerts also depend on how fast ESPN updates.
 - News comes from BBC RSS feeds. They do not mark stories as "breaking", so alerts are for new headlines, at most two per check.
 - A ruled out goal is announced only after two checks agree, because ESPN sometimes returns stale data.
-- German warnings come from the service behind the NINA app and are checked once a minute.
-- No account, API key or root access is needed. Requests go only to ESPN, the BBC and, if warnings are on, `warnung.bund.de`.
+- German warnings come from the service behind the NINA app, US warnings from the National Weather Service (`api.weather.gov`). Both are checked once a minute.
+- The US source does not carry every non-weather emergency, such as all AMBER or local police alerts.
+- A US warning for part of a county is shown for the whole county.
+- To preset your state, ToastCast asks [GeoJS](https://www.geojs.io) where your internet address is. This happens only when warnings are on and no country is set yet. Only the country and state are kept, on your device. With a VPN the guess can be wrong.
+- No account, API key or root access is needed. Requests go only to ESPN, the BBC if news is on, and, if warnings are on, `warnung.bund.de` or `api.weather.gov` and `get.geojs.io` as described above.
 
 ## License
 
 [BSD 3-Clause](LICENSE). Use it, change it and share it.
 
-Not affiliated with Valve, ESPN, the BBC, the BBK or any league.
+Not affiliated with or endorsed by Valve, ESPN, the BBC, the BBK, the National Weather Service or any league.

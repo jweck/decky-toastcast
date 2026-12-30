@@ -1,6 +1,6 @@
 # ToastCast: official alerts and live scores for Decky
 
-Decky Loader plugin for Steam Deck and other SteamOS devices. Its purpose: someone deep in a game with a headset on misses the national alarm pushed to their phone, so ToastCast shows it on the game screen. The same mechanism brings live scores of followed teams and, optionally, news headlines. National alarm systems are in scope for every country; Germany is the first one.
+Decky Loader plugin for Steam Deck and other SteamOS devices. Its purpose: someone deep in a game with a headset on misses the national alarm pushed to their phone, so ToastCast shows it on the game screen. The same mechanism brings live scores of followed teams and, optionally, news headlines. National alarm systems are in scope for every country; Germany and the US are included.
 
 ## Set up on a Mac
 
@@ -32,8 +32,11 @@ The last command writes `out/toastcast.zip`. The plugin itself only runs inside 
 | `py_modules/live_alerts/alerts.py` | Compares two match snapshots and returns alerts |
 | `py_modules/live_alerts/espn.py` | Scores, leagues, cups and teams |
 | `py_modules/live_alerts/news.py` | BBC RSS |
-| `py_modules/live_alerts/warnings_de.py` | German warnings: fetch, parse, decide what is new or over |
-| `py_modules/live_alerts/germany.py` | State and district codes |
+| `py_modules/live_alerts/warnings.py` | Shared by all countries: levels, texts, what is new or over |
+| `py_modules/live_alerts/countries.py` | List of countries |
+| `py_modules/live_alerts/warnings_de.py`, `warnings_us.py` | Fetch and parse the warnings of one country |
+| `py_modules/live_alerts/germany.py`, `usa.py` | State and district or county codes |
+| `py_modules/live_alerts/locate.py` | Presets country and state |
 | `py_modules/live_alerts/settings.py` | Defaults, validation, saving |
 | `py_modules/live_alerts/http.py` | HTTPS GET |
 | `src/index.tsx` | Quick Access menu and toasts |
@@ -51,22 +54,26 @@ The backend sends every alert as a `live_alert` event: `{kind, title, body, link
 - The first sight of a match or news feed is silent. After a gap of more than 5 minutes, send one summary per match.
 - A failed or malformed warning response is never an all-clear. Keep the old warnings and show the failure.
 - A warning is reported as over only when its provider lists nothing, twice in a row.
+- The US feed still lists upgraded, expired and cancelled events for a while. The event code (VTEC) tells, and its number is the `series`, so a second tornado warning alerts again.
+- Decky can take the menu apart at any time. Save every choice to the settings at once, never only in component state.
+- The menu has one section per category, in this order: official warnings, news, sports.
 - The plugin does not need root. Keep `flags` in `plugin.json` empty.
 - Steam must show toasts at any time (`disable_all_toasts` and `disable_toasts_in_game` both off in `settingsStore.clientSettings`). Otherwise the frontend pauses the backend, which then makes no requests, and says why. The backend starts paused until the frontend has checked.
 - Validate every setting in `settings.merge`.
 
 ## Status
 
-Version 0.1.0.
+Version 0.2.0.
 
 - Checked against live ESPN data: goal counts matched the final score in 681 finished matches, and live full time and yellow card alerts arrived.
 - German warnings: 400 of 401 districts answered live. Hanau is too new for the service, so it falls back to Main-Kinzig-Kreis.
-- Not yet checked on a real Steam Deck: menu layout, controller navigation and toast appearance.
+- US warnings: all 56 states and territories answered live, and 100 sampled counties matched the nationwide feed.
+- 0.1.0 loads on a Steam Machine. There, choosing a league or state had no effect; since 0.2.0 both are saved. That fix, controller navigation and toast appearance still need a check on a device.
 
 ## Next
 
-1. Official warnings for the US, then the UK (sources in `CONTRIBUTING.md`).
-2. Test on a Steam Deck.
+1. Official warnings for the UK (source in `CONTRIBUTING.md`).
+2. Test on a Steam Deck and a Steam Machine.
 3. More sports.
 
 The tested warning sources for other countries are listed in `CONTRIBUTING.md`.

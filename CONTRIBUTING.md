@@ -23,26 +23,23 @@ The last command writes `out/toastcast.zip`, which you can install on your devic
 
 ## Add a country
 
-Sources that already answered in a test, all without a key:
+Germany and the United States are included. These are the sources in use and those that already answered in a test, all without a key:
 
 | Country | Source |
 |---|---|
 | Germany | `https://warnung.bund.de/api31/dashboard/{ARS}.json`, ARS is 12 digits at district level, for example Hamburg `020000000000` |
-| US | `https://api.weather.gov/alerts/active?area={STATE}` |
+| US | `https://api.weather.gov/alerts/active?zone={STATE}C{COUNTY}`, for example `TXC201`. Do not ask by state: a zone in the next state can cover the county too |
 | UK | `https://www.gov.uk/alerts/feed.atom`, also lists past alerts |
 | Europe, weather only | `https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-{country}`, needs credit and has redistribution rules |
 
 Is your country missing? Look for an official feed that is public, free and needs no key. Many countries use the CAP format (Common Alerting Protocol). Check whether its terms allow reuse, and link them in your pull request.
 
-Germany is the working example, and so far the only country. The first new one will also need a country choice in the settings and the menu.
+1. **Source:** add a module like `py_modules/live_alerts/warnings_us.py`. It offers `NAME`, `DISTRICT_LABEL`, `LINK`, `LANGUAGES`, `STATES`, `DISTRICTS`, `place(district)` and `fetch(district, now)`. A district code starts with the two-character code of its state. Keep the region list in its own file, like `usa.py`.
+2. **Register it** in `countries.py`. The settings and the menu pick it up from there.
+3. **Preset:** teach `locate.py` the country and its states, if you can.
+4. **Tests:** add sample responses to `tests/`, including a failed and a malformed one.
 
-1. **Source:** add a module like `py_modules/live_alerts/warnings_de.py` that fetches the feed and returns the active warnings. Keep the region list in its own file, like `germany.py`.
-2. **Polling:** `service.py` calls the German module directly today. Let it choose the module by country.
-3. **Settings:** add the defaults and validation in `settings.py`.
-4. **Menu:** extend the warnings section in `src/index.tsx`.
-5. **Tests:** add sample responses to `tests/`, including a failed and a malformed one.
-
-`Tracker` in `warnings_de.py` decides which warnings are new and which are over. Try to share it instead of copying it.
+`fetch` returns a list of `{id, provider, headline, titles, series, severity, expires}`. `series` is what stays the same when a warning is only reissued: it decides whether an alert is shown again. `Tracker` in `warnings.py` does the rest for every country.
 
 ### Rules for warnings
 
