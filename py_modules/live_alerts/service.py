@@ -21,6 +21,7 @@ class Service:
         self.reminded = set()
         self.news_seen = None
         self.error = ""
+        self.paused = False  # True while Steam would not show every toast
         self.configure(settings)
 
     def configure(self, settings: dict) -> None:
@@ -146,6 +147,8 @@ class Service:
             await self.emit(warnings_de.ended(warning, config["district"], config["language"]))
 
     async def tick(self) -> None:
+        if self.paused:
+            return
         now = self.clock()
         warnings = self.settings["warnings"]
         if warnings["enabled"] and warnings["district"] and now >= self.warnings_due:

@@ -58,6 +58,9 @@ ToastCast is open source, and it gets better with every country and every sport 
 1. Install [Decky Loader](https://decky.xyz) and turn on Developer Mode in Decky's settings.
 2. Build `out/toastcast.zip` (below) and copy it to the Deck.
 3. In Decky's Developer settings, choose **Install Plugin from ZIP File**.
+4. In Steam Settings > Notifications, set **Show Notification Toasts** to **Anytime**.
+
+Step 4 is required. If toasts are off, or off during games, ToastCast stops completely, official warnings included, and tells you so in a toast and in its menu. It starts again by itself once you change the setting.
 
 ## Build
 

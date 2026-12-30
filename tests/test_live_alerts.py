@@ -154,6 +154,37 @@ class Polling(unittest.TestCase):
         self.assertEqual(sent[0], "reminder")
         self.assertEqual(sent, ["reminder", "kickoff", "goal", "fulltime"])
 
+    def test_paused_makes_no_requests_and_catches_up(self):
+        config = settings.merge(settings.DEFAULTS, {
+            "teams": [{"id": "1", "name": "Reds", "league": "eng.1"}], "cups": False, "news": {"enabled": True},
+            "warnings": {"enabled": True, "district": "02000"}})
+        now, sent, calls = [START], [], []
+
+        async def emit(alert):
+            sent.append(alert["kind"])
+
+        def fetch(*_):
+            calls.append("scores")
+            return [match(score=(0, 0) if now[0] == START else (2, 1))]
+
+        def get(_url):
+            calls.append("warnings")
+            return json.dumps([warning()] if now[0] > START else []).encode()
+
+        service = Service(config, emit, lambda _: None, clock=lambda: now[0])
+        with mock.patch.object(espn, "fetch_matches", fetch), mock.patch.object(warnings_de.http, "get", get), \
+                mock.patch.object(news, "fetch", lambda _: []):
+            asyncio.run(service.tick())
+            self.assertTrue(calls)
+            calls.clear()
+            service.paused, now[0] = True, START + 1800
+            asyncio.run(service.tick())
+            self.assertEqual((calls, sent), ([], []))
+            service.paused = False
+            asyncio.run(service.tick())
+        self.assertEqual(sent.count("warning"), 1)
+        self.assertEqual(len(sent), 2)  # and one summary for the match
+
     def test_ruled_out_goal_needs_two_polls(self):
         config = copy.deepcopy(settings.DEFAULTS)
         config["teams"] = [{"id": "1", "name": "Reds", "league": "eng.1"}]

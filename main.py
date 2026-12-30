@@ -13,6 +13,7 @@ class Plugin:
         self.path = os.path.join(decky.DECKY_PLUGIN_SETTINGS_DIR, "settings.json")
         self.settings = settings.load(self.path)
         self.service = Service(self.settings, self._emit, decky.logger.warning)
+        self.service.paused = True  # until the frontend has checked Steam's toast setting
         self.task = asyncio.get_running_loop().create_task(self.service.run())
 
     async def _unload(self):
@@ -20,6 +21,9 @@ class Plugin:
 
     async def _emit(self, alert: dict):
         await decky.emit("live_alert", alert)
+
+    async def set_toasts_on(self, on: bool) -> None:
+        self.service.paused = on is not True
 
     async def get_options(self) -> dict:
         def options(values):

@@ -38,6 +38,44 @@ const getMatches = callable<[], { matches: Match[]; error: string }>("get_matche
 
 const getWarnings = callable<[], Warnings>("get_warnings");
 
+const setToastsOn = callable<[boolean], void>("set_toasts_on");
+
+const TOASTS_OFF = "In Steam Settings > Notifications, set \"Show Notification Toasts\" to \"Anytime\".";
+
+// Steam drops normal toasts, always or during games, when one of these is set.
+// If Steam ever renames them, ToastCast keeps working instead of stopping for good.
+function toastsOn() {
+  const settings = (window as any).settingsStore?.clientSettings;
+  return !settings?.disable_all_toasts && !settings?.disable_toasts_in_game;
+}
+
+function openNotificationSettings() {
+  Navigation.Navigate("/settings/notifications");
+  Navigation.CloseSideMenus();
+}
+
+// Tells the backend to stop or go on, and says so once each time toasts get switched off.
+function watchToasts() {
+  let reported: boolean | undefined;
+  let announced = false;
+  const check = () => {
+    const on = toastsOn();
+    if (on) announced = false;
+    else if (!announced) {
+      announced = true;
+      // Steam still shows critical toasts, so this one gets through.
+      toaster.toast({
+        title: "ToastCast has stopped", body: TOASTS_OFF, icon: <FaExclamationTriangle />,
+        duration: 15000, critical: true, onClick: openNotificationSettings,
+      });
+    }
+    if (on !== reported) setToastsOn(on).then(() => { reported = on; }).catch(() => {});
+  };
+  check();
+  const timer = setInterval(check, 3000);
+  return () => clearInterval(timer);
+}
+
 const ALERTS: [string, string][] = [
   ["reminder", "Match starting soon"], ["kickoff", "Kick-off"], ["goal", "Goals"],
   ["yellow", "Yellow cards"], ["red", "Red cards"], ["halftime", "Half time"], ["fulltime", "Full time"],
@@ -130,6 +168,26 @@ function WarningsSection({ options, settings, change }: {
 }
 
 function Content() {
+  const [on, setOn] = useState(toastsOn);
+  useEffect(() => {
+    const timer = setInterval(() => setOn(toastsOn()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  if (on) return <Main />;
+  return (
+    <PanelSection title="ToastCast has stopped">
+      <PanelSectionRow>
+        <Field focusable label="Toast notifications are not fully on"
+          description={`ToastCast only works when Steam may show toasts at any time, also during games. No alerts arrive until then. ${TOASTS_OFF}`} />
+      </PanelSectionRow>
+      <PanelSectionRow>
+        <ButtonItem layout="below" onClick={openNotificationSettings}>Open notification settings</ButtonItem>
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
+
+function Main() {
   const [options, setOptions] = useState<Options>();
   const [settings, setSettings] = useState<Settings>();
   const [league, setLeague] = useState("eng.1");
@@ -268,11 +326,15 @@ function Content() {
 
 export default definePlugin(() => {
   const listener = addEventListener<[Alert]>("live_alert", showAlert);
+  const stopWatching = watchToasts();
   return {
     name: "ToastCast",
     titleView: <div className={staticClasses.Title}>ToastCast</div>,
     content: <Content />,
     icon: <FaFutbol />,
-    onDismount() { removeEventListener("live_alert", listener); },
+    onDismount() {
+      stopWatching();
+      removeEventListener("live_alert", listener);
+    },
   };
 });

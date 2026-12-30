@@ -52,6 +52,7 @@ The backend sends every alert as a `live_alert` event: `{kind, title, body, link
 - A failed or malformed warning response is never an all-clear. Keep the old warnings and show the failure.
 - A warning is reported as over only when its provider lists nothing, twice in a row.
 - The plugin does not need root. Keep `flags` in `plugin.json` empty.
+- Steam must show toasts at any time (`disable_all_toasts` and `disable_toasts_in_game` both off in `settingsStore.clientSettings`). Otherwise the frontend pauses the backend, which then makes no requests, and says why. The backend starts paused until the frontend has checked.
 - Validate every setting in `settings.merge`.
 
 ## Status
