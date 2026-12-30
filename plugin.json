@@ -8,10 +8,11 @@
       "alerts",
       "sports",
       "soccer",
+      "ice-hockey",
       "news",
       "notifications"
     ],
-    "description": "See official warnings on your game screen, and follow your favourite soccer teams live. Warnings cover Germany, the United Kingdom and the United States so far. An extra, not a replacement for phone alerts.",
+    "description": "See official warnings on your game screen, and follow your favourite soccer and ice hockey teams live. Warnings cover Germany, the United Kingdom and the United States so far. An extra, not a replacement for phone alerts.",
     "image": ""
   }
 }

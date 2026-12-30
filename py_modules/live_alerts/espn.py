@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from . import http
 
-BASE = "https://site.api.espn.com/apis/site/v2/sports/soccer"
+BASE = "https://site.api.espn.com/apis/site/v2/sports"
 
 LEAGUES = {
     "eng.1": "Premier League",
@@ -32,7 +32,10 @@ LEAGUES = {
     "uefa.europa": "Europa League",
     "uefa.europa.conf": "Conference League",
     "fifa.world": "World Cup",
+    "nhl": "NHL (ice hockey)",
+    "pwhl": "PWHL (women's ice hockey)",
 }
+HOCKEY = {"nhl", "pwhl"}
 
 _UEFA = ["uefa.champions", "uefa.europa", "uefa.europa.conf"]
 # Other competitions a team from each league can appear in. Team ids are shared.
@@ -100,6 +103,20 @@ def full_name(team_id: str, name: str) -> str:
     return NAMES.get(team_id, (name,))[0]
 
 
+def team_id(raw, league: str) -> str:
+    """Soccer leagues share their team ids. Hockey ids start from 1 again, so they carry the league."""
+    return f"{league}:{raw}" if league in HOCKEY else str(raw)
+
+
+def valid_team(id_: str, league) -> bool:
+    prefix, _, number = id_.rpartition(":")
+    return league in LEAGUES and number.isdigit() and id_ == team_id(number, league)
+
+
+def _url(league: str, page: str) -> str:
+    return f"{BASE}/{'hockey' if league in HOCKEY else 'soccer'}/{league}/{page}"
+
+
 def _int(value) -> int:
     try:
         return int(value)
@@ -134,9 +151,10 @@ def parse_event(event: dict, league: str) -> dict:
     sides = {}
     for competitor in competition["competitors"]:
         team = competitor["team"]
+        id_ = team_id(team["id"], league)
         sides[competitor["homeAway"]] = {
-            "id": str(team["id"]),
-            "name": NAMES[str(team["id"])][1] if str(team["id"]) in NAMES
+            "id": id_,
+            "name": NAMES[id_][1] if id_ in NAMES
             else team.get("shortDisplayName") or team["displayName"],
             "badge": badge(team),
             "score": _int(competitor.get("score")),
@@ -145,9 +163,17 @@ def parse_event(event: dict, league: str) -> dict:
     start = datetime.fromisoformat(event["date"].replace("Z", "+00:00"))
     if start.tzinfo is None:
         start = start.replace(tzinfo=timezone.utc)
+    period, detail = _int(status.get("period")), status["type"].get("detail") or ""
+    # Outside the playoffs, a fifth period in hockey is always the shootout.
+    playoffs = (event.get("season") or {}).get("type") == 3
     return {
-        "id": str(event["id"]),
+        "id": team_id(event["id"], league),
         "league": league,
+        "sport": "hockey" if league in HOCKEY else "soccer",
+        "period": period,
+        "period_over": status["type"].get("name") == "STATUS_END_PERIOD" or detail.startswith("End"),
+        "shootout": league in HOCKEY and ("SO" in detail or "shootout" in detail.lower()
+                                           or (period == 5 and not playoffs and "OT" not in detail)),
         "start": start.timestamp(),
         "state": status["type"]["state"],  # pre, in, post
         "status": status["type"].get("name", ""),
@@ -183,18 +209,19 @@ def date_keys(now: float, live: bool) -> list:
 def fetch_matches(league: str, now: float, live: bool) -> list:
     matches = {}
     for key in date_keys(now, live):
-        payload = json.loads(http.get(f"{BASE}/{league}/scoreboard?dates={key}&limit=300"))
+        payload = json.loads(http.get(_url(league, f"scoreboard?dates={key}&limit=300")))
         matches.update((m["id"], m) for m in parse_scoreboard(payload, league))
     return [m for m in matches.values() if now - 86400 * 1.5 < m["start"] < now + 86400 * 7]
 
 
-def parse_teams(payload: dict) -> list:
+def parse_teams(payload: dict, league: str) -> list:
     teams = [entry["team"] for entry in payload["sports"][0]["leagues"][0]["teams"]]
     return sorted(
-        ({"id": str(t["id"]), "name": full_name(str(t["id"]), t["displayName"]), "badge": badge(t)} for t in teams),
+        ({"id": team_id(t["id"], league), "name": full_name(team_id(t["id"], league), t["displayName"]), "badge": badge(t)}
+         for t in teams),
         key=lambda t: t["name"].casefold(),
     )
 
 
 def fetch_teams(league: str) -> list:
-    return parse_teams(json.loads(http.get(f"{BASE}/{league}/teams?limit=200")))
+    return parse_teams(json.loads(http.get(_url(league, "teams?limit=200"))), league)

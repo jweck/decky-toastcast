@@ -12,7 +12,7 @@ The same mechanism works for happier news too: how your team is doing in your fa
 
 > **ToastCast is an extra, not a safety system.** It only works while you are using the device: it pauses when Steam sees that nobody is there, and cannot reach you while the device is asleep or offline. A running game counts as active. Also, an alert can be late or missing. Always keep the alerts on your phone switched on.
 
-**Status:** 0.5.0, an early version with little testing on real devices so far. Testers are very welcome.
+**Status:** 0.6.0, an early version with little testing on real devices so far. Testers are very welcome.
 
 ## What it does
 
@@ -32,8 +32,9 @@ The same mechanism works for happier news too: how your team is doing in your fa
 
 **Your teams**
 
-- Follow any number of soccer teams across 24 leagues and competitions
-- Alerts for match starting soon, kick-off, goals, ruled out goals, yellow and red cards, half time and full time
+- Follow any number of teams: soccer in 24 leagues and competitions, ice hockey in the NHL and PWHL
+- Soccer alerts for match starting soon, kick-off, goals, ruled out goals, yellow and red cards, half time and full time
+- Ice hockey alerts for game starting soon, face-off, goals, the end of each period and the final score. The source does not name goal scorers.
 - Optional domestic cups and continental competitions
 - Live scores and upcoming matches in the Quick Access menu
 
@@ -48,7 +49,7 @@ After the Deck wakes from sleep, you get one summary per match instead of a burs
 ToastCast is open source, and it gets better with every country and every sport somebody adds. You know your national alarm system and your league best, so your help counts:
 
 - **Add your country's alarm system.** This is the most valuable contribution. Even just [pointing to an official public feed](https://github.com/jweck/decky-toastcast/issues) helps.
-- **Add a sport or a league.** Soccer is only the start.
+- **Add a sport or a league.** Soccer and ice hockey are only the start.
 - **Test it on your device** and report what works and what does not.
 - **Share an idea.** What else is worth a toast in the middle of a game?
 

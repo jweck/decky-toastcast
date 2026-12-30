@@ -10,7 +10,7 @@ SCHEDULE_SECONDS = 30 * 60
 LIVE_SECONDS = 30
 WARNING_SECONDS = 60
 RETRY_SECONDS = 2 * 60
-ACTIVE_SECONDS = 4 * 3600  # live polling stops this long after the planned start
+ACTIVE_SECONDS = 6 * 3600  # live polling stops this long after the planned start
 
 
 class Service:

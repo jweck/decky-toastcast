@@ -22,7 +22,31 @@ def badges(match: dict) -> list:
 def _alert(kind: str, title: str, body: str, match: dict, side: str = "") -> dict:
     """Shows the badge of the side it is about, or of both teams."""
     shown = [b for b in [match[side]["badge"]] if b] if side else badges(match)
-    return {"kind": kind, "title": title, "body": body, "badges": shown}
+    return {"kind": kind, "title": title, "body": body, "badges": shown, "sport": match["sport"]}
+
+
+def _period(match: dict) -> str:
+    if match["shootout"]:
+        return "Shootout"
+    number = match["period"]
+    return {1: "1st period", 2: "2nd period", 3: "3rd period", 4: "Overtime"}.get(number, f"Overtime {number - 3}")
+
+
+def _final(match: dict) -> str:
+    if match["sport"] != "hockey":
+        return "🏁 Full time"
+    return "🏁 Final" + (" after a shootout" if match["shootout"] else " after overtime" if match["period"] > 3 else "")
+
+
+def _periods(prev: dict, cur: dict) -> list:
+    """Hockey: the end of each period, or the start of the next one if the break was missed."""
+    if cur["sport"] != "hockey" or cur["state"] != "in" or prev["state"] != "in":
+        return []
+    if cur["period_over"] and not (prev["period_over"] and prev["period"] == cur["period"]):
+        return [_alert("halftime", f"⏸️ End of {_period(cur)}", score_line(cur), cur)]
+    if cur["period"] > prev["period"] > 0 and not prev["period_over"]:
+        return [_alert("halftime", f"▶️ {_period(cur)}", score_line(cur), cur)]
+    return []
 
 
 def _describe(detail: dict) -> str:
@@ -39,9 +63,11 @@ def _goals(prev: dict, cur: dict) -> list:
     one_goal = sorted(changes.values()) == [0, 1]
     scorer = _describe(goals[-1]) if one_goal and len(goals) == total else ""
     for side, change in changes.items():
+        if change and cur["shootout"]:
+            continue  # the winner of a shootout gets one extra goal, which the final score explains
         if change > 0:
             body = f"{score_line(cur)} · {scorer}" if scorer else score_line(cur)
-            alerts.append(_alert("goal", f"⚽ GOAL! {cur[side]['name']}", body, cur, side))
+            alerts.append(_alert("goal", f"{'🏒' if cur['sport'] == 'hockey' else '⚽'} GOAL! {cur[side]['name']}", body, cur, side))
         elif change < 0:
             alerts.append(_alert("goal", f"❌ Goal ruled out: {cur[side]['name']}", score_line(cur), cur, side))
     return alerts
@@ -68,6 +94,7 @@ def regressed(prev, cur: dict) -> bool:
     order = ("pre", "in", "post")
     return (order.index(cur["state"]) < order.index(prev["state"])
             or any(cur[s]["score"] < prev[s]["score"] for s in ("home", "away"))
+            or cur["period"] < prev["period"]
             or len(cur["details"]) < len(prev["details"]))
 
 
@@ -83,7 +110,7 @@ def diff(prev, cur: dict, gap: float) -> list:
 
     if gap > GAP_SECONDS:
         if ended:
-            return [_alert("fulltime", "🏁 Full time", score_line(cur), cur)]
+            return [_alert("fulltime", _final(cur), score_line(cur), cur)]
         changed = prev["state"] != cur["state"] or any(
             prev[s]["score"] != cur[s]["score"] for s in ("home", "away"))
         if cur["state"] == "in" and changed:
@@ -92,12 +119,13 @@ def diff(prev, cur: dict, gap: float) -> list:
 
     alerts = []
     if prev["state"] == "pre" and cur["state"] == "in":
-        alerts.append(_alert("kickoff", "▶️ Kick-off", f"{cur['home']['name']} vs {cur['away']['name']}", cur))
+        alerts.append(_alert("kickoff", "▶️ Face-off" if cur["sport"] == "hockey" else "▶️ Kick-off", f"{cur['home']['name']} vs {cur['away']['name']}", cur))
     alerts += _goals(prev, cur) + _cards(prev, cur)
     if cur["status"] == "STATUS_HALFTIME" and prev["status"] != "STATUS_HALFTIME":
         alerts.append(_alert("halftime", "⏸️ Half time", score_line(cur), cur))
+    alerts += _periods(prev, cur)
     if ended:
-        alerts.append(_alert("fulltime", "🏁 Full time", score_line(cur), cur))
+        alerts.append(_alert("fulltime", _final(cur), score_line(cur), cur))
     return alerts
 
 

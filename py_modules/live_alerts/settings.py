@@ -3,7 +3,7 @@ import json
 import os
 
 from .countries import COUNTRIES
-from .espn import LEAGUES, full_name
+from .espn import LEAGUES, full_name, valid_team
 from .news import REGIONS
 from .warnings import LEVELS
 
@@ -49,7 +49,7 @@ def merge(current: dict, patch: dict) -> dict:
     if isinstance(patch.get("teams"), list):
         teams = {}
         for t in patch["teams"]:
-            if isinstance(t, dict) and str(t.get("id", "")).isdigit() and t.get("league") in LEAGUES:
+            if isinstance(t, dict) and isinstance(t.get("league"), str) and valid_team(str(t.get("id", "")), t["league"]):
                 team = {"id": str(t["id"]), "name": full_name(str(t["id"]), str(t.get("name", ""))),
                         "league": t["league"]}
                 teams[team["id"]] = team

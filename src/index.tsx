@@ -4,7 +4,7 @@ import {
 } from "@decky/ui";
 import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { ReactNode, useEffect, useRef, useState } from "react";
-import { FaBell, FaBellSlash, FaChevronDown, FaChevronRight, FaExclamationTriangle, FaFutbol, FaNewspaper } from "react-icons/fa";
+import { FaBell, FaBellSlash, FaChevronDown, FaChevronRight, FaExclamationTriangle, FaFutbol, FaHockeyPuck, FaNewspaper } from "react-icons/fa";
 
 interface Option { id: string; name: string }
 interface Badge { code: string; color: string; second: string; text: string }
@@ -32,7 +32,7 @@ type Patch = Partial<Omit<Settings, "news" | "alerts" | "warnings">> & {
   warnings?: Partial<Settings["warnings"]>;
 };
 interface Match { id: string; state: "pre" | "in" | "post"; start: number; clock: string; text: string; badges: Badge[] }
-interface Alert { kind: string; title: string; body: string; link?: string; badges?: Badge[] }
+interface Alert { kind: string; title: string; body: string; link?: string; badges?: Badge[]; sport?: string }
 
 const getOptions = callable<[], Options>("get_options");
 const getSettings = callable<[], Settings>("get_settings");
@@ -103,8 +103,9 @@ function watch() {
 }
 
 const ALERTS: [string, string][] = [
-  ["reminder", "Match starting soon"], ["kickoff", "Kick-off"], ["goal", "Goals"],
-  ["yellow", "Yellow cards"], ["red", "Red cards"], ["halftime", "Half time"], ["fulltime", "Full time"],
+  ["reminder", "Match starting soon"], ["kickoff", "Kick-off or face-off"], ["goal", "Goals"],
+  ["yellow", "Yellow cards (soccer)"], ["red", "Red cards (soccer)"],
+  ["halftime", "Half time or end of period"], ["fulltime", "Final score"],
 ];
 
 const toOptions = (items: Option[]) => items.map((i) => ({ data: i.id, label: i.name }));
@@ -118,6 +119,7 @@ const ICONS = {
   warning: <FaExclamationTriangle color="#ff9f1a" />,
   news: <FaNewspaper color="#4aa8ff" />,
   sports: <FaFutbol color="#5fd068" />,
+  hockey: <FaHockeyPuck color="#5fd068" />,
 };
 
 // A club's two colours and short code. It must not imitate the crest.
@@ -153,7 +155,7 @@ function showAlert(alert: Alert) {
     title: alert.title,
     body: alert.body,
     logo: picture(warning ? ICONS.warning : alert.kind === "news" ? ICONS.news
-      : alert.badges?.length ? <Badges badges={alert.badges} /> : ICONS.sports),
+      : alert.badges?.length ? <Badges badges={alert.badges} /> : alert.sport === "hockey" ? ICONS.hockey : ICONS.sports),
     duration: warning ? 15000 : 8000,
     critical: warning,
     onClick: link ? () => Navigation.NavigateToExternalWeb(link) : undefined,
@@ -417,7 +419,7 @@ function SportsSection({ options, settings, change }: {
         ))}
         {following && (
           <PanelSectionRow>
-            <ToggleField label="Include cups" description="Domestic cups and continental competitions"
+            <ToggleField label="Include cups" description="Soccer: domestic cups and continental competitions"
               checked={settings.cups} onChange={(cups) => change({ cups })} />
           </PanelSectionRow>
         )}

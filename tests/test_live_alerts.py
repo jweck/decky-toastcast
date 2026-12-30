@@ -76,6 +76,46 @@ class Alerts(unittest.TestCase):
         self.assertEqual(len(kinds(match(), busy, gap=3600)), 1)
 
 
+def game(period=1, score=(0, 0), state="in", name="STATUS_IN_PROGRESS", detail="", season=2):
+    raw = event(state, score, name=name, completed=state == "post")
+    raw["competitions"][0]["status"]["period"] = period
+    raw["competitions"][0]["status"]["type"]["detail"] = detail
+    raw["season"] = {"type": season}
+    return espn.parse_event(raw, "nhl")
+
+
+class Hockey(unittest.TestCase):
+    def titles(self, prev, cur):
+        return [a["title"] for a in alerts.diff(prev, cur, 30)]
+
+    def test_game(self):
+        self.assertEqual(self.titles(game(0, state="pre", name="STATUS_SCHEDULED"), game()), ["▶️ Face-off"])
+        self.assertEqual(self.titles(game(), game(score=(1, 0))), ["🏒 GOAL! Reds"])
+        over = game(name="STATUS_END_PERIOD", detail="End of 1st")
+        self.assertEqual(self.titles(game(), over), ["⏸️ End of 1st period"])
+        self.assertEqual(self.titles(over, over), [])
+        self.assertEqual(self.titles(over, game(2)), [])
+        self.assertEqual(self.titles(game(1), game(2)), ["▶️ 2nd period"])  # break missed
+        self.assertEqual(self.titles(game(3), game(3, state="post", name="STATUS_FINAL", detail="Final")), ["🏁 Final"])
+
+    def test_overtime_and_shootout(self):
+        def final(period, detail, season=2):
+            return game(period, (3, 2), "post", "STATUS_FINAL", detail, season)
+        self.assertEqual(self.titles(game(4, (2, 2)), final(4, "Final/OT")), ["🏒 GOAL! Reds", "🏁 Final after overtime"])
+        self.assertEqual(self.titles(game(5, (2, 2)), final(5, "Final/SO")), ["🏁 Final after a shootout"])
+        self.assertEqual(self.titles(game(5, (2, 2)), game(5, (3, 2))), [])
+        self.assertEqual(self.titles(game(5, (2, 2), season=3), final(5, "Final/2OT", 3)),
+                         ["🏒 GOAL! Reds", "🏁 Final after overtime"])
+
+    def test_ids_do_not_clash_with_soccer(self):
+        self.assertEqual(game()["home"]["id"], "nhl:1")
+        teams = [{"id": "10", "name": "Huracan", "league": "arg.1"}, {"id": "nhl:10", "name": "Montreal", "league": "nhl"},
+                 {"id": "10", "name": "bad", "league": "nhl"}, {"id": "nhl:10", "name": "bad", "league": "eng.1"},
+                 {"id": "pwhl:x", "name": "bad", "league": "pwhl"}, {"id": "1", "name": "bad", "league": ["nhl"]}]
+        saved = settings.merge(settings.DEFAULTS, {"teams": teams})["teams"]
+        self.assertEqual([t["name"] for t in saved], ["Huracan", "Montreal"])
+
+
 class Badges(unittest.TestCase):
     def team(self, **kwargs):
         return {"id": "5", "abbreviation": "abc", "color": "FFFFFF", "alternateColor": "DA0308", **kwargs}
@@ -126,7 +166,7 @@ class Parsing(unittest.TestCase):
 class Settings(unittest.TestCase):
     def test_german_clubs_have_their_own_names(self):
         team = {"id": "122", "displayName": "FC Cologne", "shortDisplayName": "Cologne"}
-        teams = espn.parse_teams({"sports": [{"leagues": [{"teams": [{"team": team}]}]}]})
+        teams = espn.parse_teams({"sports": [{"leagues": [{"teams": [{"team": team}]}]}]}, "ger.1")
         self.assertEqual(teams, [{"id": "122", "name": "1. FC Köln", "badge": None}])
         raw = event()
         raw["competitions"][0]["competitors"][0]["team"] = team

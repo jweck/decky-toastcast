@@ -51,6 +51,7 @@ The backend sends every alert as a `live_alert` event: `{kind, title, body, link
 - ESPN rejects date ranges (HTTP 400). Ask for one month (`YYYYMM`) or one day (`YYYYMMDD`).
 - ESPN's API is undocumented and can return stale data. A match that goes backwards must be seen twice before it is believed.
 - The score decides goal alerts. Scorer details can arrive later than the score.
+- Hockey ids carry the league (`nhl:10`), because soccer uses the same numbers. The winner of a shootout gets one extra goal in the score, which is not a goal alert. In the regular season, period 5 is the shootout.
 - The first sight of a match or news feed is silent. After a gap of more than 5 minutes, send one summary per match.
 - A failed or malformed warning response is never an all-clear. Keep the old warnings and show the failure.
 - A warning is reported as over only when its provider lists nothing, twice in a row.
@@ -66,7 +67,7 @@ The backend sends every alert as a `live_alert` event: `{kind, title, body, link
 
 ## Status
 
-Version 0.5.0.
+Version 0.6.0.
 
 - Checked against live ESPN data: goal counts matched the final score in 681 finished matches, and live full time and yellow card alerts arrived.
 - German warnings: 400 of 401 districts answered live. Hanau is too new for the service, so it falls back to Main-Kinzig-Kreis.
@@ -76,7 +77,7 @@ Version 0.5.0.
 
 ## Next
 
-1. Ice hockey (NHL): the feed has the same shape as soccer. Then more countries, see `CONTRIBUTING.md`.
+1. More countries, see `CONTRIBUTING.md`.
 2. Test on a Steam Deck and a Steam Machine.
 3. More sports.
 

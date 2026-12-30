@@ -54,6 +54,7 @@ People may act on what they read here, so these are not optional:
 ## Add a league or a sport
 
 - **Soccer league:** add its ESPN code to `LEAGUES` in `py_modules/live_alerts/espn.py`, and its cups to `CUPS`.
+- **Ice hockey league:** add its ESPN code to `LEAGUES` and to `HOCKEY` in the same file.
 - **Another sport:** scores, periods and events differ, so please open an issue first to agree on which moments deserve an alert.
 
 ## Before you open a pull request
