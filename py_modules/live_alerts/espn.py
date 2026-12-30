@@ -50,6 +50,28 @@ CUPS = {
 }
 
 
+# ESPN translates or shortens the names of some German clubs. By team id: full name, short name.
+NAMES = {
+    "122": ("1. FC Köln", "Köln"),
+    "127": ("Hamburger SV", "HSV"),
+    "129": ("Hertha BSC", "Hertha"),
+    "130": ("1. FC Kaiserslautern", "Kaiserslautern"),
+    "132": ("FC Bayern München", "Bayern"),
+    "133": ("FC Schalke 04", "Schalke"),
+    "135": ("TSV 1860 München", "1860 München"),
+    "270": ("FC St. Pauli", "St. Pauli"),
+    "2950": ("1. FSV Mainz 05", "Mainz"),
+    "3070": ("SpVgg Greuther Fürth", "Greuther Fürth"),
+    "4471": ("Karlsruher SC", "Karlsruher SC"),
+    "7013": ("VfL Osnabrück", "Osnabrück"),
+    "7017": ("Dynamo Dresden", "Dresden"),
+}
+
+
+def full_name(team_id: str, name: str) -> str:
+    return NAMES.get(team_id, (name,))[0]
+
+
 def _int(value) -> int:
     try:
         return int(value)
@@ -86,7 +108,8 @@ def parse_event(event: dict, league: str) -> dict:
         team = competitor["team"]
         sides[competitor["homeAway"]] = {
             "id": str(team["id"]),
-            "name": team.get("shortDisplayName") or team["displayName"],
+            "name": NAMES[str(team["id"])][1] if str(team["id"]) in NAMES
+            else team.get("shortDisplayName") or team["displayName"],
             "score": _int(competitor.get("score")),
             "pens": competitor.get("shootoutScore"),
         }
@@ -139,7 +162,7 @@ def fetch_matches(league: str, now: float, live: bool) -> list:
 def parse_teams(payload: dict) -> list:
     teams = [entry["team"] for entry in payload["sports"][0]["leagues"][0]["teams"]]
     return sorted(
-        ({"id": str(t["id"]), "name": t["displayName"]} for t in teams),
+        ({"id": str(t["id"]), "name": full_name(str(t["id"]), t["displayName"])} for t in teams),
         key=lambda t: t["name"].casefold(),
     )
 

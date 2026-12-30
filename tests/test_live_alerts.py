@@ -96,6 +96,18 @@ class Parsing(unittest.TestCase):
 
 
 class Settings(unittest.TestCase):
+    def test_german_clubs_have_their_own_names(self):
+        team = {"id": "122", "displayName": "FC Cologne", "shortDisplayName": "Cologne"}
+        teams = espn.parse_teams({"sports": [{"leagues": [{"teams": [{"team": team}]}]}]})
+        self.assertEqual(teams, [{"id": "122", "name": "1. FC Köln"}])
+        raw = event()
+        raw["competitions"][0]["competitors"][0]["team"] = team
+        match = espn.parse_event(raw, "ger.1")
+        self.assertIn("Köln", (match["home"]["name"], match["away"]["name"]))
+        # A team followed before the names were corrected.
+        saved = settings.merge(settings.DEFAULTS, {"teams": [{"id": "122", "name": "FC Cologne", "league": "ger.1"}]})
+        self.assertEqual(saved["teams"][0]["name"], "1. FC Köln")
+
     def test_round_trip_and_validation(self):
         with tempfile.TemporaryDirectory() as folder:
             path = folder + "/a/settings.json"

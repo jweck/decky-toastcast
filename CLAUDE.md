@@ -21,7 +21,7 @@ The last command writes `out/toastcast.zip`. The plugin itself only runs inside 
 
 1. Copy `out/toastcast.zip` to the Deck.
 2. In Decky, turn on Developer Mode, then choose Developer > Install Plugin from ZIP File.
-3. Open ToastCast and press "Send a test alert".
+3. Open ToastCast and press "Send a test warning" under Warning options, or "Send a test goal" under Match alerts.
 
 ## Layout
 
@@ -56,19 +56,19 @@ The backend sends every alert as a `live_alert` event: `{kind, title, body, link
 - A warning is reported as over only when its provider lists nothing, twice in a row.
 - The US feed still lists upgraded, expired and cancelled events for a while. The event code (VTEC) tells, and its number is the `series`, so a second tornado warning alerts again.
 - Decky can take the menu apart at any time. Save every choice to the settings at once, never only in component state.
-- The menu has one section per category, in this order: official warnings, news, sports.
+- The menu has one section per category, in this order: official warnings, news, sports. Inside, settings sit in groups that open and close (`Group`). Each category has its own icon and colour (`ICONS`).
 - The plugin does not need root. Keep `flags` in `plugin.json` empty.
 - Steam must show toasts at any time (`disable_all_toasts` and `disable_toasts_in_game` both off in `settingsStore.clientSettings`). Otherwise the frontend pauses the backend, which then makes no requests, and says why. The backend starts paused until the frontend has checked.
 - Validate every setting in `settings.merge`.
 
 ## Status
 
-Version 0.2.0.
+Version 0.3.0.
 
 - Checked against live ESPN data: goal counts matched the final score in 681 finished matches, and live full time and yellow card alerts arrived.
 - German warnings: 400 of 401 districts answered live. Hanau is too new for the service, so it falls back to Main-Kinzig-Kreis.
 - US warnings: all 56 states and territories answered live, and 100 sampled counties matched the nationwide feed.
-- 0.1.0 loads on a Steam Machine. There, choosing a league or state had no effect; since 0.2.0 both are saved. That fix, controller navigation and toast appearance still need a check on a device.
+- 0.1.0 loads on a Steam Machine. There, choosing a league or state had no effect. Since 0.2.0 both are saved, and on that device the league, team, state and district now stay.
 
 ## Next
 

@@ -3,8 +3,8 @@ import {
   SliderField, ToggleField, staticClasses,
 } from "@decky/ui";
 import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
-import { useEffect, useRef, useState } from "react";
-import { FaExclamationTriangle, FaFutbol, FaNewspaper } from "react-icons/fa";
+import { ReactNode, useEffect, useRef, useState } from "react";
+import { FaBell, FaBellSlash, FaChevronDown, FaChevronRight, FaExclamationTriangle, FaFutbol, FaNewspaper } from "react-icons/fa";
 
 interface Option { id: string; name: string }
 interface Team extends Option { league: string }
@@ -68,7 +68,7 @@ function watchToasts() {
       announced = true;
       // Steam still shows critical toasts, so this one gets through.
       toaster.toast({
-        title: "ToastCast has stopped", body: TOASTS_OFF, icon: <FaExclamationTriangle />,
+        title: "ToastCast has stopped", body: TOASTS_OFF, logo: picture(<FaBellSlash />),
         duration: 15000, critical: true, onClick: openNotificationSettings,
       });
     }
@@ -90,18 +90,57 @@ const when = (m: Match) =>
   m.state === "in" ? `LIVE ${m.clock}` : m.state === "post" ? "Finished"
     : new Date(m.start * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
+// One icon and colour per category, the same in alerts and in the menu.
+const ICONS = {
+  warning: <FaExclamationTriangle color="#ff9f1a" />,
+  news: <FaNewspaper color="#4aa8ff" />,
+  sports: <FaFutbol color="#5fd068" />,
+};
+
+// The large picture beside the text of a toast.
+const picture = (icon: ReactNode) => (
+  <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: "100%", fontSize: "32px" }}>
+    {icon}
+  </div>
+);
+
 function showAlert(alert: Alert) {
   const warning = alert.kind === "warning";
   const link = alert.link;
   toaster.toast({
     title: alert.title,
     body: alert.body,
-    icon: warning ? <FaExclamationTriangle /> : alert.kind === "news" ? <FaNewspaper /> : <FaFutbol />,
+    logo: picture(warning ? ICONS.warning : alert.kind === "news" ? ICONS.news : ICONS.sports),
     duration: warning ? 15000 : 8000,
     critical: warning,
     onClick: link ? () => Navigation.NavigateToExternalWeb(link) : undefined,
   });
 }
+
+// Which groups are open. Kept here, because Decky can rebuild the menu at any time.
+const groups: Record<string, boolean> = {};
+
+// A row that shows the current choice and opens the settings behind it.
+// Until the user opens or closes it, it is open only when something still has to be chosen.
+function Group({ name, summary, icon, needed = false, children }: {
+  name: string; summary: string; icon?: ReactNode; needed?: boolean; children: ReactNode;
+}) {
+  const [, redraw] = useState(0);
+  const open = groups[name] ?? needed;
+  const toggle = () => { groups[name] = !open; redraw((n) => n + 1); };
+  return (
+    <>
+      <PanelSectionRow>
+        <Field focusable highlightOnFocus label={name} description={summary} icon={icon} onClick={toggle}>
+          {open ? <FaChevronDown /> : <FaChevronRight />}
+        </Field>
+      </PanelSectionRow>
+      {open && children}
+    </>
+  );
+}
+
+const nameOf = (items: Option[] | undefined, id: string) => items?.find((i) => i.id === id)?.name ?? "";
 
 // Steam knows the country of the internet connection. The backend finds the state.
 async function askForRegion() {
@@ -145,7 +184,7 @@ function WarningsSection({ options, settings, change, reload }: {
   return (
     <PanelSection title="Official warnings">
       <PanelSectionRow>
-        <ToggleField label="Warning alerts" checked={settings.enabled} onChange={(enabled) => set({ enabled })}
+        <ToggleField label="Warning alerts" icon={ICONS.warning} checked={settings.enabled} onChange={(enabled) => set({ enabled })}
           description="An extra only. Do not rely on it: nothing arrives while the device is asleep or offline." />
       </PanelSectionRow>
       {settings.enabled && (
@@ -168,34 +207,47 @@ function WarningsSection({ options, settings, change, reload }: {
           {active && !!status?.checked && !status.failed && !status.warnings.length && (
             <PanelSectionRow><Field focusable label="No warnings listed" description={checked} /></PanelSectionRow>
           )}
-          <PanelSectionRow>
-            <DropdownItem label="Country" strDefaultLabel="Choose a country" rgOptions={toOptions(options.countries)}
-              selectedOption={country?.id ?? null} onChange={(o) => set({ country: o.data })} />
-          </PanelSectionRow>
-          {country && (
+          <Group name="Region" needed={!active}
+            summary={[nameOf(country?.districts, settings.district), nameOf(country?.states, settings.state), country?.name]
+              .filter((n, i, all) => n && all.indexOf(n) === i).join(", ") || "Not chosen yet"}>
             <PanelSectionRow>
-              <DropdownItem label="State" strDefaultLabel="Choose a state" rgOptions={toOptions(country.states)}
-                selectedOption={settings.state || null} onChange={(o) => set({ state: o.data })} />
+              <DropdownItem label="Country" strDefaultLabel="Choose a country" rgOptions={toOptions(options.countries)}
+                selectedOption={country?.id ?? null} onChange={(o) => set({ country: o.data })} />
             </PanelSectionRow>
-          )}
-          {country && settings.state && (
+            {country && (
+              <PanelSectionRow>
+                <DropdownItem label="State" strDefaultLabel="Choose a state" rgOptions={toOptions(country.states)}
+                  selectedOption={settings.state || null} onChange={(o) => set({ state: o.data })} />
+              </PanelSectionRow>
+            )}
+            {country && settings.state && (
+              <PanelSectionRow>
+                <DropdownItem label={country.district_label} strDefaultLabel={`Choose a ${district}`}
+                  rgOptions={toOptions(country.districts.filter((d) => d.id.startsWith(settings.state)))}
+                  selectedOption={settings.district || null} onChange={(o) => set({ district: o.data })} />
+              </PanelSectionRow>
+            )}
+          </Group>
+          <Group name="Warning options" summary={[nameOf(options.levels, settings.level),
+            country && country.languages.length > 1 ? nameOf(country.languages, settings.language) : ""].filter(Boolean).join(", ")}>
             <PanelSectionRow>
-              <DropdownItem label={country.district_label} strDefaultLabel={`Choose a ${district}`}
-                rgOptions={toOptions(country.districts.filter((d) => d.id.startsWith(settings.state)))}
-                selectedOption={settings.district || null} onChange={(o) => set({ district: o.data })} />
+              <DropdownItem label="Alert me for" rgOptions={toOptions(options.levels)} selectedOption={settings.level}
+                onChange={(o) => set({ level: o.data })} />
             </PanelSectionRow>
-          )}
-          <PanelSectionRow>
-            <DropdownItem label="Alert me for" rgOptions={toOptions(options.levels)} selectedOption={settings.level}
-              onChange={(o) => set({ level: o.data })} />
-          </PanelSectionRow>
-          {country && country.languages.length > 1 && (
+            {country && country.languages.length > 1 && (
+              <PanelSectionRow>
+                <DropdownItem label="Language" description="The original text is used when there is no translation"
+                  rgOptions={toOptions(country.languages)} selectedOption={settings.language}
+                  onChange={(o) => set({ language: o.data })} />
+              </PanelSectionRow>
+            )}
             <PanelSectionRow>
-              <DropdownItem label="Language" description="The original text is used when there is no translation"
-                rgOptions={toOptions(country.languages)} selectedOption={settings.language}
-                onChange={(o) => set({ language: o.data })} />
+              <ButtonItem layout="below" onClick={() => showAlert({
+                kind: "warning", title: `TEST: Severe warning: ${nameOf(country?.districts, settings.district) || "your region"}`,
+                body: "This is only a test. There is no real warning.",
+              })}>Send a test warning</ButtonItem>
             </PanelSectionRow>
-          )}
+          </Group>
         </>
       )}
     </PanelSection>
@@ -208,11 +260,11 @@ function NewsSection({ options, settings, change }: {
   return (
     <PanelSection title="News">
       <PanelSectionRow>
-        <ToggleField label="News alerts" description="New BBC News headlines"
+        <ToggleField label="News alerts" icon={ICONS.news} description="New BBC News headlines"
           checked={settings.enabled} onChange={(enabled) => change({ news: { enabled } })} />
       </PanelSectionRow>
       {settings.enabled && (
-        <>
+        <Group name="News options" summary={`${nameOf(options.regions, settings.region)}, every ${settings.interval} minutes`}>
           <PanelSectionRow>
             <DropdownItem label="Region" rgOptions={toOptions(options.regions)}
               selectedOption={settings.region} onChange={(o) => change({ news: { region: o.data } })} />
@@ -222,7 +274,7 @@ function NewsSection({ options, settings, change }: {
               rgOptions={[5, 15, 30, 60].map((n) => ({ data: n, label: `${n} minutes` }))}
               selectedOption={settings.interval} onChange={(o) => change({ news: { interval: o.data } })} />
           </PanelSectionRow>
-        </>
+        </Group>
       )}
     </PanelSection>
   );
@@ -239,6 +291,7 @@ function SportsSection({ options, settings, change }: {
   const sliderTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { league } = settings;
   const following = settings.teams.length > 0;
+  const newest = settings.teams[settings.teams.length - 1]?.name;
 
   useEffect(() => {
     const refresh = () => { getMatches().then(setLive).catch(() => {}); };
@@ -278,35 +331,41 @@ function SportsSection({ options, settings, change }: {
           {following ? "No matches in the next 7 days." : "Choose a league, then a team to follow."}
         </PanelSectionRow>
       )}
-      <PanelSectionRow>
-        <DropdownItem label="League" rgOptions={toOptions(options.leagues)} selectedOption={league}
-          onChange={(o) => change({ league: o.data })} />
-      </PanelSectionRow>
-      <PanelSectionRow>
-        {teamError ? (
-          <ButtonItem layout="below" label="Teams could not load" onClick={() => setAttempt(attempt + 1)}>
-            Try again
-          </ButtonItem>
-        ) : (
-          <DropdownItem key={`${league} ${settings.teams.length}`} label="Follow a team" rgOptions={toOptions(teams)}
-            selectedOption={null} strDefaultLabel={teams.length ? "Choose a team" : "Loading..."}
-            disabled={!teams.length} onChange={(o) => follow(o.data)} />
-        )}
-      </PanelSectionRow>
-      {settings.teams.map((t) => (
-        <PanelSectionRow key={t.id}>
-          <ButtonItem layout="below" label={t.name}
-            onClick={() => change({ teams: settings.teams.filter((x) => x.id !== t.id) })}>
-            Unfollow
-          </ButtonItem>
+      <Group name="Teams" icon={ICONS.sports} needed={!following}
+        summary={settings.teams.map((t) => t.name).join(", ") || "None followed yet"}>
+        <PanelSectionRow>
+          <DropdownItem label="League" rgOptions={toOptions(options.leagues)} selectedOption={league}
+            onChange={(o) => change({ league: o.data })} />
         </PanelSectionRow>
-      ))}
-      {following && (
-        <>
+        <PanelSectionRow>
+          {teamError ? (
+            <ButtonItem layout="below" label="Teams could not load" onClick={() => setAttempt(attempt + 1)}>
+              Try again
+            </ButtonItem>
+          ) : (
+            <DropdownItem key={`${league} ${settings.teams.length}`} label="Follow a team" rgOptions={toOptions(teams)}
+              selectedOption={null} strDefaultLabel={teams.length ? "Choose a team" : "Loading..."}
+              disabled={!teams.length} onChange={(o) => follow(o.data)} />
+          )}
+        </PanelSectionRow>
+        {settings.teams.map((t) => (
+          <PanelSectionRow key={t.id}>
+            <ButtonItem layout="below" label={t.name}
+              onClick={() => change({ teams: settings.teams.filter((x) => x.id !== t.id) })}>
+              Unfollow
+            </ButtonItem>
+          </PanelSectionRow>
+        ))}
+        {following && (
           <PanelSectionRow>
             <ToggleField label="Include cups" description="Domestic cups and continental competitions"
               checked={settings.cups} onChange={(cups) => change({ cups })} />
           </PanelSectionRow>
+        )}
+      </Group>
+      {following && (
+        <Group name="Match alerts"
+          summary={`${ALERTS.filter(([key]) => settings.alerts[key]).length} of ${ALERTS.length} on`}>
           {ALERTS.map(([key, label]) => (
             <PanelSectionRow key={key}>
               <ToggleField label={label} checked={settings.alerts[key]}
@@ -317,7 +376,12 @@ function SportsSection({ options, settings, change }: {
             <SliderField label="Remind me before (minutes)" value={lead}
               min={5} max={60} step={5} showValue onChange={changeLead} />
           </PanelSectionRow>
-        </>
+          <PanelSectionRow>
+            <ButtonItem layout="below" onClick={() => showAlert({
+              kind: "goal", title: `TEST: GOAL! ${newest}`, body: `${newest} 1-0 Test Team. This is only a test.`,
+            })}>Send a test goal</ButtonItem>
+          </PanelSectionRow>
+        </Group>
       )}
     </PanelSection>
   );
@@ -371,13 +435,6 @@ function Main() {
       <WarningsSection options={options} settings={settings.warnings} change={change} reload={setSettings} />
       <NewsSection options={options} settings={settings.news} change={change} />
       <SportsSection options={options} settings={settings} change={change} />
-      <PanelSection title="Test">
-        <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => showAlert({
-            kind: "goal", title: "⚽ GOAL! Test United", body: "Test United 1-0 Sample City · 23' A. Player",
-          })}>Send a test alert</ButtonItem>
-        </PanelSectionRow>
-      </PanelSection>
     </>
   );
 }
@@ -389,7 +446,7 @@ export default definePlugin(() => {
     name: "ToastCast",
     titleView: <div className={staticClasses.Title}>ToastCast</div>,
     content: <Content />,
-    icon: <FaFutbol />,
+    icon: <FaBell />,
     onDismount() {
       stopWatching();
       removeEventListener("live_alert", listener);
