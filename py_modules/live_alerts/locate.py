@@ -21,6 +21,8 @@ _US_ZONES = {"New_York", "Detroit", "Chicago", "Denver", "Boise", "Phoenix", "Lo
 
 def country_of(code: str) -> str:
     code = code.upper()
+    if code in ("GB", "UK"):
+        return "uk"
     return "de" if code == "DE" else "us" if code == "US" or code in _US_TERRITORIES else ""
 
 
@@ -28,6 +30,8 @@ def country_of_zone(zone: str) -> str:
     area, _, city = zone.partition("/")
     if zone in ("Europe/Berlin", "Europe/Busingen"):
         return "de"
+    if zone in ("Europe/London", "Europe/Belfast"):
+        return "uk"
     american = area == "America" and (city in _US_ZONES or city.startswith(("Indiana/", "Kentucky/", "North_Dakota/")))
     return "us" if american or zone == "Pacific/Honolulu" else ""
 
@@ -35,6 +39,9 @@ def country_of_zone(zone: str) -> str:
 def state_of(code: str, region: str) -> str:
     if country_of(code) == "de":
         return next((state for name, state in _GERMAN.items() if name in region), "")
+    if country_of(code) == "uk":
+        # For England the answer names only the nation, so the region stays open.
+        return {"Scotland": "S0", "Wales": "W0", "Northern Ireland": "N0"}.get(region, "")
     if code.upper() in _US_TERRITORIES:
         return _US_TERRITORIES[code.upper()]
     return next((state for state, name in STATES.items() if name == region), "")

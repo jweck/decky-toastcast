@@ -30,11 +30,11 @@ def _alert(heading: str, body: list, link: str) -> dict:
 def started(warning: dict, place: str, link: str, language: str, now: float) -> dict:
     icon = "🚨" if warning["severity"] == "Extreme" else "⚠️"
     level = warning["severity"] if warning["severity"] in _RANK else "Official"
-    return _alert(f"{icon} {level} warning: {place}", [title(warning, language), until(warning, now)], link)
+    return _alert(f"{icon} {level} warning: {warning.get('place') or place}", [title(warning, language), until(warning, now)], link)
 
 
 def ended(warning: dict, place: str, link: str, language: str) -> dict:
-    return _alert(f"✅ Warning no longer listed: {place}", [title(warning, language)], link)
+    return _alert(f"✅ Warning no longer listed: {warning.get('place') or place}", [title(warning, language)], link)
 
 
 class Tracker:

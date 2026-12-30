@@ -8,6 +8,7 @@ from .germany import DISTRICTS, STATES  # noqa: F401
 from .warnings import rank
 
 NAME = "Germany"
+STATE_LABEL = "State"
 DISTRICT_LABEL = "District"
 LINK = "https://warnung.bund.de/"
 LANGUAGES = {"en": "English", "de": "Deutsch", "fr": "Français", "es": "Español",

@@ -19,7 +19,7 @@ interface Settings {
   news: { enabled: boolean; region: string; interval: number };
   warnings: { enabled: boolean; country: string; state: string; district: string; level: string; language: string };
 }
-interface Country extends Option { district_label: string; states: Option[]; districts: Option[]; languages: Option[] }
+interface Country extends Option { state_label: string; district_label: string; states: Option[]; districts: Option[]; languages: Option[] }
 interface Options {
   leagues: Option[]; regions: Option[]; levels: Option[]; countries: Country[];
 }
@@ -223,6 +223,7 @@ function WarningsSection({ options, settings, change, reload }: {
   const checked = status?.checked
     ? `Last checked ${new Date(status.checked * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
   const district = country?.district_label.toLowerCase();
+  const state = country?.state_label.toLowerCase();
 
   return (
     <PanelSection title="Official warnings">
@@ -236,7 +237,7 @@ function WarningsSection({ options, settings, change, reload }: {
             <PanelSectionRow>
               <Field focusable label="Not active yet" description={locating ? "Looking up your region..."
                 : !country ? "Choose your country. More countries will follow."
-                  : !settings.state ? "Choose your state." : `Choose your ${district}.`} />
+                  : !settings.state ? `Choose your ${state}.` : `Choose your ${district}.`} />
             </PanelSectionRow>
           )}
           {active && status?.failed && (
@@ -259,7 +260,7 @@ function WarningsSection({ options, settings, change, reload }: {
             </PanelSectionRow>
             {country && (
               <PanelSectionRow>
-                <DropdownItem label="State" strDefaultLabel="Choose a state" rgOptions={toOptions(country.states)}
+                <DropdownItem label={country.state_label} strDefaultLabel={`Choose a ${state}`} rgOptions={toOptions(country.states)}
                   selectedOption={settings.state || null} onChange={(o) => set({ state: o.data })} />
               </PanelSectionRow>
             )}

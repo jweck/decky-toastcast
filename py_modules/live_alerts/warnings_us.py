@@ -9,6 +9,7 @@ from .usa import POSTAL, STATES  # noqa: F401
 from .warnings import rank
 
 NAME = "United States"
+STATE_LABEL = "State"
 DISTRICT_LABEL = "County"
 LINK = "https://www.weather.gov/"
 LANGUAGES = {"en": "English"}

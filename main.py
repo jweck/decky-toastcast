@@ -32,7 +32,7 @@ class Plugin:
             return [{"id": key, "name": name} for key, name in values.items()]
         return {"leagues": options(espn.LEAGUES), "regions": options(news.REGIONS),
                 "levels": options(warnings.LEVELS),
-                "countries": [{"id": key, "name": c.NAME, "district_label": c.DISTRICT_LABEL,
+                "countries": [{"id": key, "name": c.NAME, "state_label": c.STATE_LABEL, "district_label": c.DISTRICT_LABEL,
                                "states": options(c.STATES), "districts": options(c.DISTRICTS),
                                "languages": options(c.LANGUAGES)} for key, c in COUNTRIES.items()]}
 

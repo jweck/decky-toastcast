@@ -10,7 +10,7 @@ from unittest import mock
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "py_modules"))
-from live_alerts import alerts, countries, espn, germany, http, locate, news, settings, usa, warnings, warnings_de, warnings_us  # noqa: E402
+from live_alerts import alerts, countries, espn, germany, http, locate, news, settings, uk, usa, warnings, warnings_de, warnings_uk, warnings_us  # noqa: E402
 from live_alerts.service import Service  # noqa: E402
 
 START = 1_798_300_800.0  # 2026-12-26T16:00:00Z
@@ -416,7 +416,71 @@ class UnitedStates(unittest.TestCase):
             self.assertIn("en", source.LANGUAGES)
 
 
+def uk_feed(*alerts_):
+    """Each alert is (area, text, still running)."""
+    entries = "".join(f"""<entry><id>https://www.gov.uk/alerts/{i}</id><title>{area}</title>
+      <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>{text}</p></div></content>
+      <summary>Alert area: {area}. Sent: 5:00pm (GMT) on Thursday 08 January 2026 [2026-01-08 17:00 GMT].{
+        "" if running else " Stopped: 11:06pm (GMT) on Thursday 08 January 2026 [2026-01-08 23:06 GMT]"}</summary></entry>"""
+                      for i, (area, text, running) in enumerate(alerts_))
+    return f"<feed><title>Emergency Alerts</title>{entries}</feed>\n"
+
+
+class UnitedKingdom(unittest.TestCase):
+    CORNWALL, BRISTOL, HIGH_PEAK = "E9E06000052", "E9E06000023", "E4E07000037"
+
+    def test_every_council(self):
+        self.assertEqual(len(uk.COUNCILS), 361)
+        self.assertEqual(len(set(uk.COUNCILS.values())), 361)
+        for code in uk.COUNCILS:
+            self.assertIn(code[:2], uk.STATES)
+            self.assertIs(warnings_uk.covers(uk.OFFICIAL[code], code), True)
+
+    def test_areas(self):
+        covers = warnings_uk.covers
+        listed = "Bath and North East Somerset, Bristol, City of, Devon, North Somerset"
+        self.assertIs(covers(listed, self.BRISTOL), True)
+        self.assertIs(covers(listed, self.CORNWALL), False)
+        self.assertIs(covers("West Devon", self.CORNWALL), False)
+        self.assertIs(covers("Derbyshire", self.HIGH_PEAK), True)  # its county
+        self.assertIs(covers("England, Wales", self.CORNWALL), True)
+        self.assertIs(covers("Wales", self.CORNWALL), False)
+        self.assertIs(covers("2km around the postcode PL1 1AA in Cornwall", self.CORNWALL), True)
+        self.assertIs(covers("2km around the postcode PL1 1AA in Cornwall", self.BRISTOL), False)
+        for unclear in ("River Soar at caravan parks near Barrow upon Soar", "", "River Soar, Wales"):
+            self.assertIsNone(covers(unclear, self.CORNWALL))
+
+    def test_running_and_past(self):
+        text = "Issued by the UK Government.\n\nA RED warning for wind &amp; rain. Stopped: is only a word."
+        [w] = warnings_uk.parse(uk_feed(("Cornwall", text, True), ("Cornwall", text, False)), self.CORNWALL)
+        self.assertEqual((w["headline"], w["severity"]),
+                         ("A RED warning for wind & rain. Stopped: is only a word.", "Extreme"))
+        self.assertIn("Cornwall", warnings.started(w, "Cornwall", "", "en", START)["title"])
+
+    def test_unclear_area_alerts_and_says_so(self):
+        [w] = warnings_uk.parse(uk_feed(("River Soar", "From 6pm. Flooding.", True)), self.CORNWALL)
+        self.assertEqual(w["headline"], "Area unclear (River Soar): From 6pm. Flooding.")
+        self.assertNotIn("Cornwall", warnings.started(w, "Cornwall", "", "en", START)["title"])
+
+    def test_national_test_is_minor_and_english_comes_first(self):
+        text = "Prawf o wasanaeth yw hwn.\n\nThis is a test of Emergency Alerts, a UK service."
+        [w] = warnings_uk.parse(uk_feed(("England, Wales", text, True)), self.CORNWALL)
+        self.assertEqual((w["severity"], w["headline"]), ("Minor", "This is a test of Emergency Alerts, a UK service."))
+
+    def test_bad_answers_are_errors(self):
+        good = uk_feed(("Cornwall", "x", True))
+        for bad in ("", "<html></html>", "<feed></feed>", good[:-20], good.replace("<summary>", "<other>")):
+            with self.assertRaises((ValueError, TypeError)):
+                warnings_uk.parse(bad, self.CORNWALL)
+
+
 class Locating(unittest.TestCase):
+    def test_united_kingdom(self):
+        self.assertEqual(locate.country_of("GB"), "uk")
+        self.assertEqual(locate.country_of_zone("Europe/London"), "uk")
+        self.assertEqual(locate.state_of("GB", "Scotland"), "S0")
+        self.assertEqual(locate.state_of("GB", "England"), "")
+
     def locate(self, steam, answer, zone="Europe/Paris"):
         def get(_url):
             self.asked = True

@@ -1,6 +1,6 @@
 # ToastCast: official alerts and live scores for Decky
 
-Decky Loader plugin for Steam Deck and other SteamOS devices. Its purpose: someone deep in a game with a headset on misses the national alarm pushed to their phone, so ToastCast shows it on the game screen. The same mechanism brings live scores of followed teams and, optionally, news headlines. National alarm systems are in scope for every country; Germany and the US are included.
+Decky Loader plugin for Steam Deck and other SteamOS devices. Its purpose: someone deep in a game with a headset on misses the national alarm pushed to their phone, so ToastCast shows it on the game screen. The same mechanism brings live scores of followed teams and, optionally, news headlines. National alarm systems are in scope for every country; Germany, the UK and the US are included.
 
 ## Set up on a Mac
 
@@ -34,8 +34,8 @@ The last command writes `out/toastcast.zip`. The plugin itself only runs inside 
 | `py_modules/live_alerts/news.py` | BBC RSS |
 | `py_modules/live_alerts/warnings.py` | Shared by all countries: levels, texts, what is new or over |
 | `py_modules/live_alerts/countries.py` | List of countries |
-| `py_modules/live_alerts/warnings_de.py`, `warnings_us.py` | Fetch and parse the warnings of one country |
-| `py_modules/live_alerts/germany.py`, `usa.py` | State and district or county codes |
+| `py_modules/live_alerts/warnings_de.py`, `warnings_uk.py`, `warnings_us.py` | Fetch and parse the warnings of one country |
+| `py_modules/live_alerts/germany.py`, `uk.py`, `usa.py` | State or region, and district, council or county codes |
 | `py_modules/live_alerts/locate.py` | Presets country and state |
 | `py_modules/live_alerts/settings.py` | Defaults, validation, saving |
 | `py_modules/live_alerts/http.py` | HTTPS GET |
@@ -54,6 +54,7 @@ The backend sends every alert as a `live_alert` event: `{kind, title, body, link
 - The first sight of a match or news feed is silent. After a gap of more than 5 minutes, send one summary per match.
 - A failed or malformed warning response is never an all-clear. Keep the old warnings and show the failure.
 - A warning is reported as over only when its provider lists nothing, twice in a row.
+- The UK feed lists the last 20 alerts, past ones too. Running ones have no "Stopped:" in the summary, and an empty feed is an error. Areas are words, not codes. An unclear area alerts everyone in the UK and says so.
 - The US feed still lists upgraded, expired and cancelled events for a while. The event code (VTEC) tells, and its number is the `series`, so a second tornado warning alerts again.
 - Decky can take the menu apart at any time. Save every choice to the settings at once, never only in component state.
 - The menu has one section per category, in this order: official warnings, news, sports. Inside, settings sit in groups that open and close (`Group`). Each category has its own icon and colour (`ICONS`).
@@ -65,16 +66,17 @@ The backend sends every alert as a `live_alert` event: `{kind, title, body, link
 
 ## Status
 
-Version 0.4.0.
+Version 0.5.0.
 
 - Checked against live ESPN data: goal counts matched the final score in 681 finished matches, and live full time and yellow card alerts arrived.
 - German warnings: 400 of 401 districts answered live. Hanau is too new for the service, so it falls back to Main-Kinzig-Kreis.
+- UK warnings: the 18 alerts sent since 2021 were replayed as if running. 16 matched the right councils, 2 river areas were unclear. No alert was running, so a live one is still unseen.
 - US warnings: all 56 states and territories answered live, and 100 sampled counties matched the nationwide feed.
 - 0.1.0 loads on a Steam Machine. There, choosing a league or state had no effect. Since 0.2.0 both are saved, and on that device the league, team, state and district now stay.
 
 ## Next
 
-1. Official warnings for the UK (source in `CONTRIBUTING.md`).
+1. Ice hockey (NHL): the feed has the same shape as soccer. Then more countries, see `CONTRIBUTING.md`.
 2. Test on a Steam Deck and a Steam Machine.
 3. More sports.
 
