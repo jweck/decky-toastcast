@@ -4,7 +4,7 @@
 
 ## Why
 
-You are deep in a gaming session. Headset on, locked in. Your phone is somewhere across the room, and the national alarm system has just pushed a warning to it: severe storm, flood, large fire. You miss it.
+You are deep in a gaming session. Headset on, maybe with noise cancellation active, locked in. Your phone is somewhere across the room, and the national alarm system has just pushed a warning to it: severe storm, flood, large fire. You miss it.
 
 ToastCast closes this gap. It checks the official warnings for your area and shows new ones on the screen you are already looking at, on top of your game.
 
