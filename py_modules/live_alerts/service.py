@@ -22,7 +22,7 @@ class Service:
         self.reminded = set()
         self.news_seen = None
         self.error = ""
-        self.paused = False  # True while Steam would not show every toast
+        self.paused = False  # True while toasts are off or nobody uses the device
         self.configure(settings)
 
     def configure(self, settings: dict) -> None:

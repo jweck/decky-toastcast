@@ -57,13 +57,15 @@ The backend sends every alert as a `live_alert` event: `{kind, title, body, link
 - The US feed still lists upgraded, expired and cancelled events for a while. The event code (VTEC) tells, and its number is the `series`, so a second tornado warning alerts again.
 - Decky can take the menu apart at any time. Save every choice to the settings at once, never only in component state.
 - The menu has one section per category, in this order: official warnings, news, sports. Inside, settings sit in groups that open and close (`Group`). Each category has its own icon and colour (`ICONS`).
+- Match alerts show a badge with the club's two colours and short code. Do not use club crests: they are trademarks. Without colours in the data, the football is shown.
 - The plugin does not need root. Keep `flags` in `plugin.json` empty.
 - Steam must show toasts at any time (`disable_all_toasts` and `disable_toasts_in_game` both off in `settingsStore.clientSettings`). Otherwise the frontend pauses the backend, which then makes no requests, and says why. The backend starts paused until the frontend has checked.
+- ToastCast works only while someone uses the device. Steam's `WebChat.RegisterForComputerActiveStateChange` tells (1 active, 2 idle). Whether every controller counts as use during a game is unchecked, so a running game always counts as active. After a pause, warnings still in force alert once.
 - Validate every setting in `settings.merge`.
 
 ## Status
 
-Version 0.3.0.
+Version 0.4.0.
 
 - Checked against live ESPN data: goal counts matched the final score in 681 finished matches, and live full time and yellow card alerts arrived.
 - German warnings: 400 of 401 districts answered live. Hanau is too new for the service, so it falls back to Main-Kinzig-Kreis.

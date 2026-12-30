@@ -1,5 +1,6 @@
 """ESPN scoreboard client. The API is public but undocumented, so parse defensively."""
 import json
+import re
 from datetime import datetime, timedelta, timezone
 
 from . import http
@@ -68,6 +69,33 @@ NAMES = {
 }
 
 
+CODES = {"122": "KÖL", "124": "BVB", "132": "FCB"}
+
+
+def _luminance(color: str) -> float:
+    parts = [int(color[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    r, g, b = (p / 12.92 if p <= 0.04045 else ((p + 0.055) / 1.055) ** 2.4 for p in parts)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(one: str, two: str) -> float:
+    low, high = sorted((_luminance(one), _luminance(two)))
+    return (high + 0.05) / (low + 0.05)
+
+
+def badge(team: dict):
+    """Two club colours and a short code. Never the crest, which belongs to the club."""
+    code = CODES.get(str(team["id"])) or str(team.get("abbreviation") or "")[:4].upper()
+    color, second = (str(team.get(k) or "").lower() for k in ("color", "alternateColor"))
+    if not code or not re.fullmatch("[0-9a-f]{6}", color):
+        return None
+    if not re.fullmatch("[0-9a-f]{6}", second):
+        second = color
+    # The second colour is used for the text only when that stays readable.
+    text = second if contrast(color, second) >= 4 else max("ffffff", "000000", key=lambda c: contrast(color, c))
+    return {"code": code, "color": f"#{color}", "second": f"#{second}", "text": f"#{text}"}
+
+
 def full_name(team_id: str, name: str) -> str:
     return NAMES.get(team_id, (name,))[0]
 
@@ -110,6 +138,7 @@ def parse_event(event: dict, league: str) -> dict:
             "id": str(team["id"]),
             "name": NAMES[str(team["id"])][1] if str(team["id"]) in NAMES
             else team.get("shortDisplayName") or team["displayName"],
+            "badge": badge(team),
             "score": _int(competitor.get("score")),
             "pens": competitor.get("shootoutScore"),
         }
@@ -162,7 +191,7 @@ def fetch_matches(league: str, now: float, live: bool) -> list:
 def parse_teams(payload: dict) -> list:
     teams = [entry["team"] for entry in payload["sports"][0]["leagues"][0]["teams"]]
     return sorted(
-        ({"id": str(t["id"]), "name": full_name(str(t["id"]), t["displayName"])} for t in teams),
+        ({"id": str(t["id"]), "name": full_name(str(t["id"]), t["displayName"]), "badge": badge(t)} for t in teams),
         key=lambda t: t["name"].casefold(),
     )
 

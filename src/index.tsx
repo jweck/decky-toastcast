@@ -1,12 +1,14 @@
 import {
   ButtonItem, DropdownItem, Field, Navigation, PanelSection, PanelSectionRow,
-  SliderField, ToggleField, staticClasses,
+  Router, SliderField, ToggleField, staticClasses,
 } from "@decky/ui";
 import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import { ReactNode, useEffect, useRef, useState } from "react";
 import { FaBell, FaBellSlash, FaChevronDown, FaChevronRight, FaExclamationTriangle, FaFutbol, FaNewspaper } from "react-icons/fa";
 
 interface Option { id: string; name: string }
+interface Badge { code: string; color: string; second: string; text: string }
+interface Club extends Option { badge: Badge | null }
 interface Team extends Option { league: string }
 interface Settings {
   teams: Team[];
@@ -29,19 +31,19 @@ type Patch = Partial<Omit<Settings, "news" | "alerts" | "warnings">> & {
   news?: Partial<Settings["news"]>;
   warnings?: Partial<Settings["warnings"]>;
 };
-interface Match { id: string; state: "pre" | "in" | "post"; start: number; clock: string; text: string }
-interface Alert { kind: string; title: string; body: string; link?: string }
+interface Match { id: string; state: "pre" | "in" | "post"; start: number; clock: string; text: string; badges: Badge[] }
+interface Alert { kind: string; title: string; body: string; link?: string; badges?: Badge[] }
 
 const getOptions = callable<[], Options>("get_options");
 const getSettings = callable<[], Settings>("get_settings");
 const updateSettings = callable<[Patch], Settings>("update_settings");
 const detectRegion = callable<[string, string], Settings>("detect_region");
-const getTeams = callable<[string], Option[]>("get_teams");
+const getTeams = callable<[string], Club[]>("get_teams");
 const getMatches = callable<[], { matches: Match[]; error: string }>("get_matches");
 
 const getWarnings = callable<[], Warnings>("get_warnings");
 
-const setToastsOn = callable<[boolean], void>("set_toasts_on");
+const setActive = callable<[boolean], void>("set_active");
 
 const TOASTS_OFF = "In Steam Settings > Notifications, set \"Show Notification Toasts\" to \"Anytime\".";
 
@@ -57,8 +59,27 @@ function openNotificationSettings() {
   Navigation.CloseSideMenus();
 }
 
-// Tells the backend to stop or go on, and says so once each time toasts get switched off.
-function watchToasts() {
+// Steam reports when nobody has used the device for a while (1 is active, 2 is idle).
+// It is not certain that every controller counts as use during a game, so a running game
+// always counts as active. Without a report, ToastCast keeps working.
+let idle = false;
+const userActive = () => !idle || !!Router.MainRunningApp;
+
+function watchActivity(changed: () => void) {
+  try {
+    const registration = SteamClient.WebChat.RegisterForComputerActiveStateChange((state) => {
+      idle = state === 2;
+      changed();
+    });
+    return () => registration.unregister();
+  } catch {
+    return () => {};
+  }
+}
+
+// Tells the backend to stop or go on: it runs only while toasts are on and someone is there.
+// Says so once each time toasts get switched off.
+function watch() {
   let reported: boolean | undefined;
   let announced = false;
   const check = () => {
@@ -72,11 +93,13 @@ function watchToasts() {
         duration: 15000, critical: true, onClick: openNotificationSettings,
       });
     }
-    if (on !== reported) setToastsOn(on).then(() => { reported = on; }).catch(() => {});
+    const active = on && userActive();
+    if (active !== reported) setActive(active).then(() => { reported = active; }).catch(() => {});
   };
+  const stopActivity = watchActivity(check);
   check();
   const timer = setInterval(check, 3000);
-  return () => clearInterval(timer);
+  return () => { clearInterval(timer); stopActivity(); };
 }
 
 const ALERTS: [string, string][] = [
@@ -97,6 +120,25 @@ const ICONS = {
   sports: <FaFutbol color="#5fd068" />,
 };
 
+// A club's two colours and short code. It must not imitate the crest.
+const TeamBadge = ({ badge, small }: { badge: Badge; small?: boolean }) => (
+  <div style={{
+    display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, boxSizing: "border-box",
+    width: small ? "34px" : "42px", height: small ? "18px" : "28px", borderRadius: "4px",
+    background: badge.color, color: badge.text, borderBottom: `3px solid ${badge.second}`,
+    boxShadow: "0 0 0 1px rgba(255, 255, 255, 0.35)", fontWeight: 700, lineHeight: 1,
+    fontSize: small ? (badge.code.length > 3 ? "10px" : "11px") : (badge.code.length > 3 ? "13px" : "16px"),
+  }}>
+    {badge.code}
+  </div>
+);
+
+const Badges = ({ badges }: { badges: Badge[] }) => (
+  <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: "3px" }}>
+    {badges.map((b, i) => <TeamBadge key={i} badge={b} small={badges.length > 1} />)}
+  </div>
+);
+
 // The large picture beside the text of a toast.
 const picture = (icon: ReactNode) => (
   <div style={{ display: "flex", alignItems: "center", justifyContent: "center", width: "100%", height: "100%", fontSize: "32px" }}>
@@ -110,7 +152,8 @@ function showAlert(alert: Alert) {
   toaster.toast({
     title: alert.title,
     body: alert.body,
-    logo: picture(warning ? ICONS.warning : alert.kind === "news" ? ICONS.news : ICONS.sports),
+    logo: picture(warning ? ICONS.warning : alert.kind === "news" ? ICONS.news
+      : alert.badges?.length ? <Badges badges={alert.badges} /> : ICONS.sports),
     duration: warning ? 15000 : 8000,
     critical: warning,
     onClick: link ? () => Navigation.NavigateToExternalWeb(link) : undefined,
@@ -185,7 +228,7 @@ function WarningsSection({ options, settings, change, reload }: {
     <PanelSection title="Official warnings">
       <PanelSectionRow>
         <ToggleField label="Warning alerts" icon={ICONS.warning} checked={settings.enabled} onChange={(enabled) => set({ enabled })}
-          description="An extra only. Do not rely on it: nothing arrives while the device is asleep or offline." />
+          description="An extra only. Do not rely on it: nothing arrives while you are away, or while the device is asleep or offline." />
       </PanelSectionRow>
       {settings.enabled && (
         <>
@@ -283,7 +326,8 @@ function NewsSection({ options, settings, change }: {
 function SportsSection({ options, settings, change }: {
   options: Options; settings: Settings; change: (patch: Patch) => void;
 }) {
-  const [teams, setTeams] = useState<Option[]>([]);
+  const [teams, setTeams] = useState<Club[]>([]);
+  const [badges, setBadges] = useState<Record<string, Badge | null>>({});
   const [teamError, setTeamError] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [live, setLive] = useState<{ matches: Match[]; error: string }>({ matches: [], error: "" });
@@ -291,7 +335,8 @@ function SportsSection({ options, settings, change }: {
   const sliderTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const { league } = settings;
   const following = settings.teams.length > 0;
-  const newest = settings.teams[settings.teams.length - 1]?.name;
+  const newest = settings.teams[settings.teams.length - 1];
+  const followedLeagues = [...new Set(settings.teams.map((t) => t.league))].sort().join(" ");
 
   useEffect(() => {
     const refresh = () => { getMatches().then(setLive).catch(() => {}); };
@@ -310,6 +355,17 @@ function SportsSection({ options, settings, change }: {
     return () => { current = false; };
   }, [league, attempt]);
 
+  // Badges of the followed teams. Without one, the football is shown instead.
+  useEffect(() => {
+    let current = true;
+    followedLeagues.split(" ").filter(Boolean).forEach((id) => {
+      getTeams(id).then((clubs) => {
+        if (current) setBadges((known) => ({ ...known, ...Object.fromEntries(clubs.map((c) => [c.id, c.badge])) }));
+      }).catch(() => {});
+    });
+    return () => { current = false; };
+  }, [followedLeagues]);
+
   const changeLead = (lead_minutes: number) => {
     setLead(lead_minutes);
     clearTimeout(sliderTimer.current);
@@ -317,14 +373,15 @@ function SportsSection({ options, settings, change }: {
   };
   const follow = (id: string) => {
     const team = teams.find((t) => t.id === id);
-    if (team) change({ teams: [...settings.teams.filter((t) => t.id !== id), { ...team, league }] });
+    if (team) change({ teams: [...settings.teams.filter((t) => t.id !== id), { id, name: team.name, league }] });
   };
 
   return (
     <PanelSection title="Sports">
       {live.error && <PanelSectionRow>{live.error}</PanelSectionRow>}
       {live.matches.map((m) => (
-        <PanelSectionRow key={m.id}><Field focusable label={m.text} description={when(m)} /></PanelSectionRow>
+        <PanelSectionRow key={m.id}><Field focusable label={m.text} description={when(m)}
+          icon={m.badges.length ? <Badges badges={m.badges} /> : undefined} /></PanelSectionRow>
       ))}
       {!live.matches.length && !live.error && (
         <PanelSectionRow>
@@ -351,6 +408,7 @@ function SportsSection({ options, settings, change }: {
         {settings.teams.map((t) => (
           <PanelSectionRow key={t.id}>
             <ButtonItem layout="below" label={t.name}
+              icon={badges[t.id] ? <TeamBadge badge={badges[t.id]!} small /> : undefined}
               onClick={() => change({ teams: settings.teams.filter((x) => x.id !== t.id) })}>
               Unfollow
             </ButtonItem>
@@ -378,7 +436,8 @@ function SportsSection({ options, settings, change }: {
           </PanelSectionRow>
           <PanelSectionRow>
             <ButtonItem layout="below" onClick={() => showAlert({
-              kind: "goal", title: `TEST: GOAL! ${newest}`, body: `${newest} 1-0 Test Team. This is only a test.`,
+              kind: "goal", title: `TEST: GOAL! ${newest.name}`, body: `${newest.name} 1-0 Test Team. This is only a test.`,
+              badges: badges[newest.id] ? [badges[newest.id]!] : [],
             })}>Send a test goal</ButtonItem>
           </PanelSectionRow>
         </Group>
@@ -432,6 +491,12 @@ function Main() {
   return (
     <>
       {error && <PanelSection><PanelSectionRow>{error}</PanelSectionRow></PanelSection>}
+      <PanelSection>
+        <PanelSectionRow>
+          <Field focusable icon={<FaBell />} label="Only works while you are active"
+            description="ToastCast pauses when Steam sees that nobody is using the device. A running game counts as active. When you are back, it shows the warnings that still apply." />
+        </PanelSectionRow>
+      </PanelSection>
       <WarningsSection options={options} settings={settings.warnings} change={change} reload={setSettings} />
       <NewsSection options={options} settings={settings.news} change={change} />
       <SportsSection options={options} settings={settings} change={change} />
@@ -441,7 +506,7 @@ function Main() {
 
 export default definePlugin(() => {
   const listener = addEventListener<[Alert]>("live_alert", showAlert);
-  const stopWatching = watchToasts();
+  const stopWatching = watch();
   return {
     name: "ToastCast",
     titleView: <div className={staticClasses.Title}>ToastCast</div>,

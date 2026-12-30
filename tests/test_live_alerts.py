@@ -76,6 +76,34 @@ class Alerts(unittest.TestCase):
         self.assertEqual(len(kinds(match(), busy, gap=3600)), 1)
 
 
+class Badges(unittest.TestCase):
+    def team(self, **kwargs):
+        return {"id": "5", "abbreviation": "abc", "color": "FFFFFF", "alternateColor": "DA0308", **kwargs}
+
+    def test_text_uses_the_second_colour_only_when_readable(self):
+        self.assertEqual(espn.badge(self.team()),
+                         {"code": "ABC", "color": "#ffffff", "second": "#da0308", "text": "#da0308"})
+        self.assertEqual(espn.badge(self.team(alternateColor="ffff00"))["text"], "#000000")
+        self.assertEqual(espn.badge(self.team(color="000055", alternateColor=None))["text"], "#ffffff")
+        self.assertEqual(espn.badge(self.team(id="122"))["code"], "KÖL")
+
+    def test_bad_data_gives_no_badge(self):
+        for bad in ({"color": None}, {"color": "red;x:url(y)"}, {"abbreviation": ""}):
+            self.assertIsNone(espn.badge(self.team(**bad)))
+
+    def test_goal_shows_the_scorer_and_kickoff_shows_both(self):
+        def colored(*args, **kwargs):
+            raw = event(*args, **kwargs)
+            for side, code in zip(raw["competitions"][0]["competitors"], ("RED", "BLU")):
+                side["team"].update(abbreviation=code, color="112233", alternateColor="ffffff")
+            return espn.parse_event(raw, "eng.1")
+        [goal] = alerts.diff(colored(), colored(score=(0, 1)), 30)
+        self.assertEqual([b["code"] for b in goal["badges"]], ["BLU"])
+        [kickoff] = alerts.diff(colored("pre"), colored(), 30)
+        self.assertEqual([b["code"] for b in kickoff["badges"]], ["RED", "BLU"])
+        self.assertEqual(alerts.diff(match("pre"), match(), 30)[0]["badges"], [])
+
+
 class Parsing(unittest.TestCase):
     def test_bad_event_is_skipped(self):
         self.assertEqual(len(espn.parse_scoreboard({"events": [{}, event()]}, "eng.1")), 1)
@@ -99,7 +127,7 @@ class Settings(unittest.TestCase):
     def test_german_clubs_have_their_own_names(self):
         team = {"id": "122", "displayName": "FC Cologne", "shortDisplayName": "Cologne"}
         teams = espn.parse_teams({"sports": [{"leagues": [{"teams": [{"team": team}]}]}]})
-        self.assertEqual(teams, [{"id": "122", "name": "1. FC Köln"}])
+        self.assertEqual(teams, [{"id": "122", "name": "1. FC Köln", "badge": None}])
         raw = event()
         raw["competitions"][0]["competitors"][0]["team"] = team
         match = espn.parse_event(raw, "ger.1")

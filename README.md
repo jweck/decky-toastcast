@@ -10,9 +10,9 @@ ToastCast closes this gap. It checks the official warnings for your area and sho
 
 The same mechanism works for happier news too: how your team is doing in your favourite league. Kick-off, goals, red cards and the final score appear as they come in, and you never have to leave the game.
 
-> **ToastCast is an extra, not a safety system.** It cannot reach you while the device is asleep or offline, and an alert can be late or missing. Always keep the alerts on your phone switched on.
+> **ToastCast is an extra, not a safety system.** It only works while you are using the device: it pauses when Steam sees that nobody is there, and cannot reach you while the device is asleep or offline. A running game counts as active. Also, an alert can be late or missing. Always keep the alerts on your phone switched on.
 
-**Status:** 0.3.0, an early version with little testing on real devices so far. Testers are very welcome.
+**Status:** 0.4.0, an early version with little testing on real devices so far. Testers are very welcome.
 
 ## What it does
 

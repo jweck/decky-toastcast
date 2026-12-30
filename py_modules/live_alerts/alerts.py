@@ -15,8 +15,14 @@ def _num(value):
     return int(value) if isinstance(value, float) else value
 
 
-def _alert(kind: str, title: str, body: str) -> dict:
-    return {"kind": kind, "title": title, "body": body}
+def badges(match: dict) -> list:
+    return [match[s]["badge"] for s in ("home", "away") if match[s]["badge"]]
+
+
+def _alert(kind: str, title: str, body: str, match: dict, side: str = "") -> dict:
+    """Shows the badge of the side it is about, or of both teams."""
+    shown = [b for b in [match[side]["badge"]] if b] if side else badges(match)
+    return {"kind": kind, "title": title, "body": body, "badges": shown}
 
 
 def _describe(detail: dict) -> str:
@@ -35,9 +41,9 @@ def _goals(prev: dict, cur: dict) -> list:
     for side, change in changes.items():
         if change > 0:
             body = f"{score_line(cur)} · {scorer}" if scorer else score_line(cur)
-            alerts.append(_alert("goal", f"⚽ GOAL! {cur[side]['name']}", body))
+            alerts.append(_alert("goal", f"⚽ GOAL! {cur[side]['name']}", body, cur, side))
         elif change < 0:
-            alerts.append(_alert("goal", f"❌ Goal ruled out: {cur[side]['name']}", score_line(cur)))
+            alerts.append(_alert("goal", f"❌ Goal ruled out: {cur[side]['name']}", score_line(cur), cur, side))
     return alerts
 
 
@@ -51,7 +57,7 @@ def _cards(prev: dict, cur: dict) -> list:
                         if d["kind"] == kind and d["team_id"] == cur[side]["id"]]
             for card in cards(cur)[len(cards(prev)):]:
                 body = " · ".join(x for x in (_describe(card), score_line(cur)) if x)
-                alerts.append(_alert(kind, f"{label}: {cur[side]['name']}", body))
+                alerts.append(_alert(kind, f"{label}: {cur[side]['name']}", body, cur, side))
     return alerts
 
 
@@ -73,25 +79,25 @@ def diff(prev, cur: dict, gap: float) -> list:
     if ended and not cur["completed"]:
         reason = cur["status"].replace("STATUS_", "").replace("_", " ").capitalize() or "Called off"
         teams = f"{cur['home']['name']} vs {cur['away']['name']}"
-        return [_alert("fulltime", f"⚠️ Match {reason.lower()}", teams)]
+        return [_alert("fulltime", f"⚠️ Match {reason.lower()}", teams, cur)]
 
     if gap > GAP_SECONDS:
         if ended:
-            return [_alert("fulltime", "🏁 Full time", score_line(cur))]
+            return [_alert("fulltime", "🏁 Full time", score_line(cur), cur)]
         changed = prev["state"] != cur["state"] or any(
             prev[s]["score"] != cur[s]["score"] for s in ("home", "away"))
         if cur["state"] == "in" and changed:
-            return [_alert("goal", f"📺 Live now {cur['clock']}".strip(), score_line(cur))]
+            return [_alert("goal", f"📺 Live now {cur['clock']}".strip(), score_line(cur), cur)]
         return []
 
     alerts = []
     if prev["state"] == "pre" and cur["state"] == "in":
-        alerts.append(_alert("kickoff", "▶️ Kick-off", f"{cur['home']['name']} vs {cur['away']['name']}"))
+        alerts.append(_alert("kickoff", "▶️ Kick-off", f"{cur['home']['name']} vs {cur['away']['name']}", cur))
     alerts += _goals(prev, cur) + _cards(prev, cur)
     if cur["status"] == "STATUS_HALFTIME" and prev["status"] != "STATUS_HALFTIME":
-        alerts.append(_alert("halftime", "⏸️ Half time", score_line(cur)))
+        alerts.append(_alert("halftime", "⏸️ Half time", score_line(cur), cur))
     if ended:
-        alerts.append(_alert("fulltime", "🏁 Full time", score_line(cur)))
+        alerts.append(_alert("fulltime", "🏁 Full time", score_line(cur), cur))
     return alerts
 
 
@@ -101,4 +107,4 @@ def reminder(match: dict, now: float, lead_minutes: int):
         return None
     minutes = max(1, round(left / 60))
     return _alert("reminder", f"⏰ Starts in {minutes} min",
-                  f"{match['home']['name']} vs {match['away']['name']}")
+                  f"{match['home']['name']} vs {match['away']['name']}", match)
